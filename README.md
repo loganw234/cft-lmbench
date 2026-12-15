@@ -61,10 +61,27 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 
 `cft_lmbench/extract.py` ships a built-in registry covering 7 reasoning formats (`<think>`, `<thought>`, `<reasoning>`, `<|begin_of_thought|>`, `<|think|>`, `[THINK]`, Harmony channels), prompt-prefilled implicit-open closing tags, and structured API `reasoning_content` + `finish_reason`. Unrecognized reasoning wrappers (e.g. `<scratchpad>`) are refused loudly with `unknown-reasoning-format`, and `probe_reasoning_format()` supports a 1-sample preflight check before running a full sweep so eval runners can ask the user for custom tag pairs rather than silently mis-parsing completions.
 
+## Initial 1,000-instance (`250 × 4 tiers`) results
+
+| Model | Tier A (`canonical`) | Tier B (`opaque-names`) | Tier C (`opaque-tokens`) | Tier D (`permuted`) | Tier-D Prior Leak | Paired `A → D` McNemar |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`deepseek-reasoner`** | **99.2%** (248/250) | **96.8%** (242/250) | **98.0%** (245/250) | **96.0%** (240/250) | 0/250 (0.0%) | −3.2 pp ($p = 0.0078$) |
+| **`deepseek-chat`** | **89.6%** (224/250) | **79.6%** (199/250) | **76.4%** (191/250) | **57.2%** (143/250) | **44/250 (17.6%)** | **−32.4 pp** ($p < 10^{-20}$) |
+
+*Regenerate all figures directly from `results/*/summary.json` with `python scripts/generate_figures.py`.*
+
+![Four-Tier Semantic-Shift Profiles](docs/figures/tier_profiles.png)
+
+![Difficulty x Tier Heatmaps](docs/figures/difficulty_heatmap.png)
+
+![Tier D False-Prior Trap & Reasoning-Compute Tax](docs/figures/tier_d_prior_trap.png)
+
+![Per-Family Tier A to Tier D Drop](docs/figures/family_breakdown.png)
+
 ## Status
 
-- **2026-12-15:** Initial repository scaffold, pinned `cft-fp256` authority loader, bijective 4-tier transform engine (`A`/`B`/`C`/`D`), multi-model reasoning-format registry + preflight probe, frozen **250-task × 4-tier (`1,000`-instance)** difficulty-stratified `benchmark_lmbench_v1` manifest, and 7-stage `verify/run.sh --require-all` gate suite.
-- Next: build the unified evaluation runner (local vLLM/OpenAI-compatible + frontier APIs with preflight format probe) and run the first cross-model 4-tier evaluation matrix.
+- **2026-12-15:** Initial repository scaffold, pinned `cft-fp256` authority loader, bijective 4-tier transform engine (`A`/`B`/`C`/`D`), multi-model reasoning-format registry + preflight probe, frozen **250-task × 4-tier (`1,000`-instance)** difficulty-stratified `benchmark_lmbench_v1` manifest, unified eval runner + paired McNemar/Wilson analyzer, dynamic figure generator (`scripts/generate_figures.py`), and completed 1,000-instance sweeps on `deepseek-chat` and `deepseek-reasoner`.
+- **In progress:** Local `qwen4-35b-a3b` 1,000-instance sweep (`192.168.0.165:8080/v1`), followed by specialized `cft-llm` LoRA adapters and open-weight scaling runs on rented GPU hardware.
 
 ## License
 

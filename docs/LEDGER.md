@@ -59,3 +59,21 @@ Failures stay beside passes.
   - `deepseek-chat` (preflight auto-detected `plain`, 12s): Tier A `87.5%` (7/8), Tier B `100.0%` (8/8), Tier C `87.5%` (7/8), Tier D `75.0%` (6/8).
   - `deepseek-reasoner` (preflight auto-detected `structured-api`, 40s): `100.0%` (8/8) across all 4 tiers — **with a 3.5× reasoning-token spike on Tier D** (`1,155.1` reasoning tokens / `6.70s` on Tier D vs `329.2` / `2.16s` on Tier B, `362.9` / `1.92s` on Tier C, and `762.4` / `3.55s` on Tier A).
   - `gemini-flash` & `gemini-pro` (offline scorer pipeline check): `32/32` (`100%`) each — **methodological caveat recorded:** this smoke run passed all 4 tiers in one subagent context window; all real benchmark runs for subagents MUST isolate 1 subagent per tier (added to `AGENTS.md`).
+
+---
+
+## 2026-12-15 — First full 1,000-instance (`250 × 4 tiers`) sweeps: `deepseek-chat` vs `deepseek-reasoner`
+
+- **`deepseek-chat`** (`results/v1_1k_deepseek_chat/`, `temp=0.0`, `max_tokens=4096`, `16` workers, `3m 43s`, preflight=`plain`):
+  - Tier A (`canonical`): **89.6%** (224/250, 95% CI `[85.2%, 92.8%]`; `.cftl` 96.8%, `.cfta` 82.4%; 119 tok)
+  - Tier B (`opaque-names`): **79.6%** (199/250, `[74.2%, 84.1%]`; `.cftl` 100.0%, `.cfta` 59.2%; 4 canon leaks; 123 tok) — McNemar vs A: **−10.0 pp** ($p = 0.000247$)
+  - Tier C (`opaque-tokens`): **76.4%** (191/250, `[70.8%, 81.2%]`; `.cftl` 91.2%, `.cfta` 61.6%; 3 canon leaks; 147 tok) — McNemar vs A: **−13.2 pp** ($p < 10^{-6}$)
+  - Tier D (`permuted`): **57.2%** (143/250, `[51.0%, 63.2%]`; `.cftl` 59.2%, `.cfta` 55.2%; **44/250 = 17.6% pure `prior_leakage`** = 41.1% of failures; 154 tok) — McNemar vs A: **−32.4 pp** ($p < 10^{-20}$)
+  - Difficulty × Tier: `L1` 93.3/88.3/93.3/71.7%, `L2` 95.7/81.4/87.1/52.9%, `L3` 88.6/74.3/61.4/54.3%, `L4` 78.0/74.0/62.0/50.0%.
+- **`deepseek-reasoner`** (`results/v1_1k_deepseek_reasoner/`, `max_tokens=16384`, `16` workers, `8m 19s`, preflight=`structured-api`):
+  - Tier A (`canonical`): **99.2%** (248/250, `[97.1%, 99.8%]`; `.cftl` 100.0%, `.cfta` 98.4%; 1,208 comp / **1,088 reas tok**)
+  - Tier B (`opaque-names`): **96.8%** (242/250, `[93.8%, 98.4%]`; `.cftl` 99.2%, `.cfta` 94.4%; 1 canon leak; 914 comp / **786 reas tok**) — McNemar vs A: −2.4 pp ($p = 0.0703$)
+  - Tier C (`opaque-tokens`): **98.0%** (245/250, `[95.4%, 99.1%]`; `.cftl` 99.2%, `.cfta` 96.8%; 0 canon leaks; 1,137 comp / **1,013 reas tok**) — McNemar vs A: −1.2 pp ($p = 0.375$)
+  - Tier D (`permuted`): **96.0%** (240/250, `[92.8%, 97.8%]`; `.cftl` 100.0%, `.cfta` 92.0%; 0/250 pure `prior_leakage`; 1,422 comp / **1,298 reas tok**) — McNemar vs A: **−3.2 pp** (8 vs 0 discordant, **$p = 0.0078$**)
+  - Key finding: Test-time reasoning cuts the Tier-D accuracy drop from −32.4 pp (`deepseek-chat`) to −3.2 pp (`deepseek-reasoner`), while still showing a significant 8–0 paired Tier-D penalty concentrated exclusively in `.cfta` (`92.0%`) and a **+65% reasoning-token tax** on Tier D vs Tier B (`1,298` vs `786` reasoning tokens/task).
+- **In progress:** Local `qwen4-35b-a3b` @ `192.168.0.165:8080/v1` (`1,000` instances, 1 worker, `max_tokens=8192`).
