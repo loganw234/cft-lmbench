@@ -1,0 +1,397 @@
+"""OpenAI-compatible unified evaluation runner with 1-sample preflight format probe.
+
+Works identically with:
+- DeepSeek API (`https://api.deepseek.com/v1`, model `deepseek-reasoner` / `deepseek-chat`)
+- Local llama.cpp / vLLM servers (e.g. `http://p40-box.local:8080/v1`, `http://localhost:8000/v1`)
+- OpenAI / OpenRouter / Gemini OpenAI-compat endpoints
+
+Features:
+- 1-sample preflight reasoning-format probe (`probe_reasoning_format`) before launching
+  the full sweep; stops cleanly (or prompts interactively if TTY) if an unrecognized
+  reasoning tag wrapper is encountered.
+- Resumable JSONL logging (`completions.jsonl`) keyed by `(tier, task_id, sample_idx)`.
+- Exact capture of `content`, `reasoning_content`, `finish_reason`, token counts, and latency.
+- Mechanical scoring via pinned `cft-fp256` authority + full Wilson/McNemar summary report.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import sys
+import threading
+import time
+from typing import Any
+import urllib.error
+import urllib.request
+
+from ..authority import CFT_FP256_COMMIT, TIER_IDS, load_authority
+from ..benchmark.suite import SUITE_VERSION, BenchmarkTask, build_benchmark_v1
+from ..benchmark.types import DIFFICULTIES
+from ..extract import (
+    ReasoningFormat,
+    interactive_resolve_format,
+    probe_reasoning_format,
+    resolve_reasoning_format,
+)
+from ..prompts import PROMPT_VERSION, prompt_bundle_sha256
+from .stats import format_markdown_report, summarize_records
+
+
+def _chat_completion_http(
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    max_tokens: int,
+    temperature: float | None,
+    timeout_s: float = 300.0,
+    extra_body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Zero-dependency OpenAI-compatible /chat/completions POST via urllib."""
+    url = base_url.rstrip("/") + "/chat/completions"
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "max_tokens": max_tokens,
+    }
+    if temperature is not None:
+        payload["temperature"] = temperature
+    if extra_body:
+        payload.update(extra_body)
+
+    body = json.dumps(payload).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    t0 = time.monotonic()
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+    elapsed = time.monotonic() - t0
+    data = json.loads(raw)
+
+    choice = (data.get("choices") or [{}])[0]
+    msg = choice.get("message") or {}
+    content = msg.get("content") or ""
+    reasoning = msg.get("reasoning_content") or msg.get("reasoning") or None
+    finish_reason = choice.get("finish_reason")
+    usage = data.get("usage") or {}
+    return {
+        "content": content,
+        "reasoning_content": reasoning,
+        "finish_reason": finish_reason,
+        "usage": usage,
+        "latency_s": round(elapsed, 3),
+    }
+
+
+def _call_with_retry(fn, *, max_retries: int = 4, base_delay: float = 2.0) -> dict[str, Any]:
+    last_exc: Exception | None = None
+    for attempt in range(max_retries):
+        try:
+            return fn()
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            # Don't retry 400/401/403/404 client errors
+            if exc.code in (400, 401, 403, 404):
+                err_body = ""
+                try:
+                    err_body = exc.read().decode("utf-8", errors="replace")[:400]
+                except Exception:
+                    pass
+                raise RuntimeError(f"HTTP {exc.code}: {err_body}") from exc
+        except Exception as exc:
+            last_exc = exc
+        if attempt + 1 < max_retries:
+            time.sleep(base_delay * (2 ** attempt))
+    raise RuntimeError(f"API call failed after {max_retries} attempts: {last_exc}") from last_exc
+
+
+def select_tasks(
+    *,
+    tiers: tuple[str, ...] = TIER_IDS,
+    difficulties: tuple[str, ...] | None = None,
+    languages: tuple[str, ...] | None = None,
+    families: tuple[str, ...] | None = None,
+    limit_per_tier: int | None = None,
+) -> list[tuple[str, BenchmarkTask]]:
+    """Select balanced paired `(tier, task)` instances.
+
+    When `limit_per_tier` is set (e.g. smoke testing), selects evenly across
+    languages and difficulties so every tier gets the EXACT same task subset!
+    """
+    all_tasks = build_benchmark_v1()
+    filtered = [
+        t for t in all_tasks
+        if (not difficulties or t.difficulty in difficulties)
+        and (not languages or t.language in languages)
+        and (not families or t.family in families)
+    ]
+
+    if limit_per_tier is not None and limit_per_tier < len(filtered):
+        # Stratified round-robin across (difficulty, language) while interleaving
+        # families inside each stratum so small smoke cuts cover all difficulties,
+        # both languages, and maximum family diversity.
+        buckets: dict[tuple[str, str], list[BenchmarkTask]] = {}
+        for t in filtered:
+            buckets.setdefault((t.difficulty, t.language), []).append(t)
+        # Interleave families within each (difficulty, language) bucket
+        for k, btasks in buckets.items():
+            by_fam: dict[str, list[BenchmarkTask]] = {}
+            for t in btasks:
+                by_fam.setdefault(t.family, []).append(t)
+            fkeys = sorted(by_fam.keys())
+            interleaved: list[BenchmarkTask] = []
+            fidx = 0
+            while any(by_fam.values()):
+                fk = fkeys[fidx % len(fkeys)]
+                if by_fam[fk]:
+                    interleaved.append(by_fam[fk].pop(0))
+                fidx += 1
+            buckets[k] = interleaved
+        keys = sorted(buckets.keys())
+        chosen: list[BenchmarkTask] = []
+        idx = 0
+        while len(chosen) < limit_per_tier and any(buckets.values()):
+            k = keys[idx % len(keys)]
+            if buckets[k]:
+                chosen.append(buckets[k].pop(0))
+            idx += 1
+        filtered = chosen
+
+    return [(tier, t) for tier in tiers for t in filtered]
+
+
+def run_api_eval(
+    *,
+    base_url: str,
+    model: str,
+    out_dir: Path,
+    api_key: str = "",
+    tiers: tuple[str, ...] = TIER_IDS,
+    difficulties: tuple[str, ...] | None = None,
+    languages: tuple[str, ...] | None = None,
+    families: tuple[str, ...] | None = None,
+    limit_per_tier: int | None = None,
+    samples_per_task: int = 1,
+    max_tokens: int = 8192,
+    temperature: float | None = 0.0,
+    workers: int = 4,
+    reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
+    skip_probe: bool = False,
+    interactive: bool = False,
+    timeout_s: float = 300.0,
+    extra_body: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Execute a resumable OpenAI-compatible 4-tier evaluation and emit reports."""
+    auth = load_authority()
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = out_dir / "completions.jsonl"
+
+    resolved_fmt = resolve_reasoning_format(reasoning_format)
+    work_items = select_tasks(
+        tiers=tiers,
+        difficulties=difficulties,
+        languages=languages,
+        families=families,
+        limit_per_tier=limit_per_tier,
+    )
+    if not work_items:
+        raise ValueError("no benchmark tasks matched the requested filters")
+
+    # Load existing completed records for exact resume.
+    existing: dict[tuple[str, str, int], dict[str, Any]] = {}
+    if jsonl_path.exists():
+        for line in jsonl_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            rec = json.loads(line)
+            key = (str(rec["tier"]), str(rec["task_id"]), int(rec.get("sample_idx", 0)))
+            existing[key] = rec
+
+    # 1-sample preflight reasoning-format probe (when using 'auto' and starting fresh)
+    if not skip_probe and resolved_fmt == "auto" and not existing:
+        p_tier, p_task = work_items[0]
+        print(f"[preflight] probing {model} on ({p_tier}, {p_task.task_id})...", flush=True)
+        resp = _call_with_retry(
+            lambda: _chat_completion_http(
+                base_url=base_url,
+                api_key=api_key,
+                model=model,
+                system_prompt=p_task.system_prompt(p_tier),
+                user_prompt=p_task.prompt,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                timeout_s=timeout_s,
+                extra_body=extra_body,
+            )
+        )
+        probe = probe_reasoning_format(
+            resp["content"],
+            expected_lang=p_task.language,
+            reasoning_text=resp["reasoning_content"],
+            finish_reason=resp["finish_reason"],
+        )
+        print(f"[preflight] {probe.message}", flush=True)
+        if probe.status == "needs_user_input":
+            if interactive and sys.stdin.isatty():
+                resolved_fmt = interactive_resolve_format(probe)
+            else:
+                raise RuntimeError(
+                    f"Preflight stopped: {probe.message} "
+                    f"(re-run with --think-format <name|none> or --think-tags <open> <close>)"
+                )
+        # Keep the probe completion as sample 0 of work_items[0] so zero tokens are wasted!
+        v = p_task.score(
+            auth,
+            resp["content"],
+            tier=p_tier,
+            reasoning_format=resolved_fmt,
+            reasoning_text=resp["reasoning_content"],
+            finish_reason=resp["finish_reason"],
+        )
+        rec = {
+            "tier": p_tier,
+            "task_id": p_task.task_id,
+            "language": p_task.language,
+            "family": p_task.family,
+            "difficulty": p_task.difficulty,
+            "sample_idx": 0,
+            "passed": v.passed,
+            "reward": v.reward,
+            "failure_code": v.failure_code,
+            "failure_detail": v.failure_detail,
+            "canonical_hash": v.canonical_hash,
+            "prior_leakage": v.prior_leakage,
+            "detected_format": v.detected_format,
+            "metrics": v.metrics,
+            "content": resp["content"],
+            "reasoning_content": resp["reasoning_content"],
+            "finish_reason": resp["finish_reason"],
+            "usage": resp["usage"],
+            "latency_s": resp["latency_s"],
+            "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        with open(jsonl_path, "a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(rec) + "\n")
+        existing[(p_tier, p_task.task_id, 0)] = rec
+
+    pending = [
+        (tier, task, sidx)
+        for tier, task in work_items
+        for sidx in range(samples_per_task)
+        if (tier, task.task_id, sidx) not in existing
+    ]
+
+    total = len(work_items) * samples_per_task
+    done_count = total - len(pending)
+    print(f"[eval] model={model} total={total} cached={done_count} pending={len(pending)} workers={workers}", flush=True)
+
+    write_lock = threading.Lock()
+    score_lock = threading.Lock()
+
+    def _run_one(item: tuple[str, BenchmarkTask, int]) -> dict[str, Any]:
+        tier, task, sidx = item
+        resp = _call_with_retry(
+            lambda: _chat_completion_http(
+                base_url=base_url,
+                api_key=api_key,
+                model=model,
+                system_prompt=task.system_prompt(tier),
+                user_prompt=task.prompt,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                timeout_s=timeout_s,
+                extra_body=extra_body,
+            )
+        )
+        with score_lock:
+            v = task.score(
+                auth,
+                resp["content"],
+                tier=tier,
+                reasoning_format=resolved_fmt,
+                reasoning_text=resp["reasoning_content"],
+                finish_reason=resp["finish_reason"],
+            )
+        return {
+            "tier": tier,
+            "task_id": task.task_id,
+            "language": task.language,
+            "family": task.family,
+            "difficulty": task.difficulty,
+            "sample_idx": sidx,
+            "passed": v.passed,
+            "reward": v.reward,
+            "failure_code": v.failure_code,
+            "failure_detail": v.failure_detail,
+            "canonical_hash": v.canonical_hash,
+            "prior_leakage": v.prior_leakage,
+            "detected_format": v.detected_format,
+            "metrics": v.metrics,
+            "content": resp["content"],
+            "reasoning_content": resp["reasoning_content"],
+            "finish_reason": resp["finish_reason"],
+            "usage": resp["usage"],
+            "latency_s": resp["latency_s"],
+            "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+
+    if pending:
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            futs = [pool.submit(_run_one, it) for it in pending]
+            for fut in as_completed(futs):
+                rec = fut.result()
+                key = (str(rec["tier"]), str(rec["task_id"]), int(rec["sample_idx"]))
+                with write_lock:
+                    with open(jsonl_path, "a", encoding="utf-8", newline="\n") as fh:
+                        fh.write(json.dumps(rec) + "\n")
+                    existing[key] = rec
+                    done_count += 1
+                    status = "PASS" if rec["passed"] else f"FAIL({rec['failure_code']}{',PRIOR' if rec['prior_leakage'] else ''})"
+                    print(
+                        f"  [{done_count:4d}/{total:4d}] Tier {rec['tier']} {rec['task_id']} ({rec['difficulty']}): "
+                        f"{status} ({rec['latency_s']}s)",
+                        flush=True,
+                    )
+
+    # Order records deterministically for summary.
+    ordered_keys = [
+        (tier, task.task_id, sidx)
+        for tier, task in work_items
+        for sidx in range(samples_per_task)
+    ]
+    ordered_recs = [existing[k] for k in ordered_keys if k in existing]
+
+    run_meta = {
+        "suite_version": SUITE_VERSION,
+        "authority_commit": CFT_FP256_COMMIT,
+        "prompt_version": PROMPT_VERSION,
+        "prompt_bundle_sha256": prompt_bundle_sha256(),
+        "base_url": base_url,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "tiers": list(tiers),
+        "difficulties": list(difficulties) if difficulties else list(DIFFICULTIES),
+        "limit_per_tier": limit_per_tier,
+        "samples_per_task": samples_per_task,
+        "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    summary = summarize_records(ordered_recs, model_name=model, run_meta=run_meta)
+    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
+    (out_dir / "report.md").write_text(format_markdown_report(summary), encoding="utf-8", newline="\n")
+    return summary

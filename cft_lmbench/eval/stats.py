@@ -1,0 +1,244 @@
+"""Paired statistical analysis for 4-tier semantic-shift benchmark runs.
+
+Computes:
+- Exact 95% Wilson score confidence intervals per tier, language, difficulty, and family.
+- Exact two-sided paired McNemar p-values across every tier pair (A/B/C/D).
+- Tier-D false-prior trap diagnostics (`prior_leakage_rate`, `prior_leakage_among_failures`,
+  stratified by difficulty L1..L4).
+- Failure-code taxonomy per tier.
+- Clean Markdown + machine-readable JSON summaries compatible with StoryDocs.
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+import math
+from typing import Any, Iterable
+
+from ..authority import LANGUAGES, TIER_IDS, TIER_NAMES
+from ..benchmark.types import DIFFICULTIES
+
+
+def wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, float, float]:
+    """Return (rate, lo, hi) in [0, 1] using the Wilson score interval."""
+    if n <= 0:
+        return 0.0, 0.0, 0.0
+    p = k / n
+    z2 = z * z
+    denom = 1.0 + z2 / n
+    center = (p + z2 / (2.0 * n)) / denom
+    half = (z * math.sqrt((p * (1.0 - p) + z2 / (4.0 * n)) / n)) / denom
+    return p, max(0.0, center - half), min(1.0, center + half)
+
+
+def exact_mcnemar_p(n10: int, n01: int) -> float:
+    """Exact two-sided paired McNemar p-value via symmetric Binomial(n10+n01, 0.5)."""
+    n = n10 + n01
+    if n == 0:
+        return 1.0
+    k = min(n10, n01)
+    # Exact tail sum: 2 * sum_{i=0..k} C(n, i) * 0.5^n
+    # Compute in log-space or exact integer comb to avoid overflow for large n.
+    tail = sum(math.comb(n, i) for i in range(k + 1))
+    p = min(1.0, 2.0 * tail * (0.5 ** n))
+    return float(p)
+
+
+def _group_stats(recs: list[dict[str, Any]]) -> dict[str, Any]:
+    n = len(recs)
+    passed = sum(1 for r in recs if r.get("passed"))
+    rate, lo, hi = wilson_ci(passed, n)
+    mean_reward = sum(float(r.get("reward", 0.0)) for r in recs) / n if n else 0.0
+    prior_leaks = sum(1 for r in recs if r.get("prior_leakage"))
+    n_fail = n - passed
+    tok_leaks = sum(1 for r in recs if r.get("failure_code") == "canonical-token-leak")
+    trunc = sum(1 for r in recs if r.get("failure_code") in ("truncated-thinking", "truncated-output"))
+
+    comp_toks = [
+        int(r["usage"]["completion_tokens"])
+        for r in recs
+        if isinstance(r.get("usage"), dict) and r["usage"].get("completion_tokens") is not None
+    ]
+    reas_toks = [
+        int(r["usage"]["completion_tokens_details"]["reasoning_tokens"])
+        for r in recs
+        if isinstance(r.get("usage"), dict)
+        and isinstance(r["usage"].get("completion_tokens_details"), dict)
+        and r["usage"]["completion_tokens_details"].get("reasoning_tokens") is not None
+    ]
+    lats = [float(r["latency_s"]) for r in recs if r.get("latency_s") is not None]
+
+    return {
+        "n": n,
+        "passed": passed,
+        "pass_rate": round(rate, 6),
+        "ci95_lo": round(lo, 6),
+        "ci95_hi": round(hi, 6),
+        "mean_reward": round(mean_reward, 6),
+        "prior_leakage_count": prior_leaks,
+        "prior_leakage_rate": round(prior_leaks / n, 6) if n else 0.0,
+        "prior_leakage_among_failures": round(prior_leaks / n_fail, 6) if n_fail else 0.0,
+        "canonical_token_leaks": tok_leaks,
+        "truncated_count": trunc,
+        "mean_completion_tokens": round(sum(comp_toks) / len(comp_toks), 1) if comp_toks else None,
+        "mean_reasoning_tokens": round(sum(reas_toks) / len(reas_toks), 1) if reas_toks else None,
+        "mean_latency_s": round(sum(lats) / len(lats), 3) if lats else None,
+    }
+
+
+def summarize_records(
+    records: Iterable[dict[str, Any]],
+    *,
+    model_name: str = "unknown",
+    run_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute complete tier, difficulty, family, failure, and paired McNemar stats."""
+    recs = list(records)
+    by_tier: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in recs:
+        by_tier[str(r["tier"])].append(r)
+
+    tier_summary: dict[str, Any] = {}
+    for tier in TIER_IDS:
+        trecs = by_tier.get(tier, [])
+        if not trecs:
+            continue
+        by_lang = {
+            lang: _group_stats([r for r in trecs if r.get("language") == lang])
+            for lang in LANGUAGES
+            if any(r.get("language") == lang for r in trecs)
+        }
+        by_diff = {
+            d: _group_stats([r for r in trecs if r.get("difficulty") == d])
+            for d in DIFFICULTIES
+            if any(r.get("difficulty") == d for r in trecs)
+        }
+        families = sorted({str(r.get("family", "")) for r in trecs if r.get("family")})
+        by_fam = {
+            fam: _group_stats([r for r in trecs if r.get("family") == fam])
+            for fam in families
+        }
+        fail_counts = Counter(
+            str(r.get("failure_code"))
+            for r in trecs
+            if not r.get("passed") and r.get("failure_code")
+        )
+        fmt_counts = Counter(str(r.get("detected_format") or "none") for r in trecs)
+        tier_summary[tier] = {
+            "tier_name": TIER_NAMES[tier],
+            "overall": _group_stats(trecs),
+            "by_language": by_lang,
+            "by_difficulty": by_diff,
+            "by_family": by_fam,
+            "failure_codes": dict(fail_counts.most_common()),
+            "detected_formats": dict(fmt_counts.most_common()),
+        }
+
+    # Exact paired McNemar tests across every pair of evaluated tiers on shared (task_id, sample_idx).
+    paired: dict[str, Any] = {}
+    present_tiers = [t for t in TIER_IDS if t in by_tier]
+    lookup = {
+        t: {(str(r["task_id"]), int(r.get("sample_idx", 0))): bool(r.get("passed")) for r in by_tier[t]}
+        for t in present_tiers
+    }
+    for i, t1 in enumerate(present_tiers):
+        for t2 in present_tiers[i + 1 :]:
+            shared_keys = sorted(set(lookup[t1]) & set(lookup[t2]))
+            if not shared_keys:
+                continue
+            n11 = sum(1 for k in shared_keys if lookup[t1][k] and lookup[t2][k])
+            n10 = sum(1 for k in shared_keys if lookup[t1][k] and not lookup[t2][k])
+            n01 = sum(1 for k in shared_keys if not lookup[t1][k] and lookup[t2][k])
+            n00 = sum(1 for k in shared_keys if not lookup[t1][k] and not lookup[t2][k])
+            n_sh = len(shared_keys)
+            delta_pp = 100.0 * ((n01 - n10) / n_sh)
+            paired[f"{t1}_vs_{t2}"] = {
+                "n_paired": n_sh,
+                "both_pass": n11,
+                "only_first_pass": n10,
+                "only_second_pass": n01,
+                "both_fail": n00,
+                "delta_pp_second_minus_first": round(delta_pp, 3),
+                "mcnemar_exact_p": round(exact_mcnemar_p(n10, n01), 6),
+            }
+
+    return {
+        "model": model_name,
+        "total_records": len(recs),
+        "meta": run_meta or {},
+        "tiers": tier_summary,
+        "paired_mcnemar": paired,
+    }
+
+
+def format_markdown_report(summary: dict[str, Any]) -> str:
+    """Render a concise publication-grade Markdown table from `summarize_records()`."""
+    lines = [
+        f"# cft-lmbench Evaluation Report — `{summary['model']}`",
+        "",
+        f"Total scored instances: **{summary['total_records']}**",
+        "",
+        "## Per-Tier Summary",
+        "",
+        "| Tier | Regime | N | Pass@1 | 95% Wilson CI | Reward | `.cftl` | `.cfta` | Canon-Leak | Tier-D Prior-Leak | Mean Toks (Reas) |",
+        "| :--- | :--- | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for tier, info in summary.get("tiers", {}).items():
+        ov = info["overall"]
+        cftl_p = info["by_language"].get("cftl", {}).get("pass_rate")
+        cfta_p = info["by_language"].get("cfta", {}).get("pass_rate")
+        cftl_s = f"{100*cftl_p:.1f}%" if cftl_p is not None else "-"
+        cfta_s = f"{100*cfta_p:.1f}%" if cfta_p is not None else "-"
+        pl_s = (
+            f"{ov['prior_leakage_count']}/{ov['n']} ({100*ov['prior_leakage_rate']:.1f}%)"
+            if tier == "D"
+            else "-"
+        )
+        ct = ov.get("mean_completion_tokens")
+        rt = ov.get("mean_reasoning_tokens")
+        tok_s = f"{ct:.0f} ({rt:.0f})" if (ct is not None and rt is not None) else (f"{ct:.0f}" if ct is not None else "-")
+        lines.append(
+            f"| **Tier {tier}** | `{info['tier_name']}` | {ov['n']} | "
+            f"**{100*ov['pass_rate']:.1f}%** ({ov['passed']}/{ov['n']}) | "
+            f"[{100*ov['ci95_lo']:.1f}%, {100*ov['ci95_hi']:.1f}%] | "
+            f"{ov['mean_reward']:.3f} | {cftl_s} | {cfta_s} | "
+            f"{ov['canonical_token_leaks']} | {pl_s} | {tok_s} |"
+        )
+
+    # Difficulty × Tier matrix
+    lines += [
+        "",
+        "## Difficulty × Tier Pass Rate",
+        "",
+        "| Difficulty | " + " | ".join(f"Tier {t}" for t in summary.get("tiers", {})) + " |",
+        "| :--- | " + " | ".join("---:" for _ in summary.get("tiers", {})) + " |",
+    ]
+    for diff in DIFFICULTIES:
+        cells = []
+        has_any = False
+        for tier, info in summary.get("tiers", {}).items():
+            dinfo = info["by_difficulty"].get(diff)
+            if dinfo and dinfo["n"] > 0:
+                has_any = True
+                cells.append(f"{100*dinfo['pass_rate']:.1f}% ({dinfo['passed']}/{dinfo['n']})")
+            else:
+                cells.append("-")
+        if has_any:
+            lines.append(f"| **{diff}** | " + " | ".join(cells) + " |")
+
+    # Paired McNemar table
+    if summary.get("paired_mcnemar"):
+        lines += [
+            "",
+            "## Exact Paired McNemar Tests",
+            "",
+            "| Comparison | Paired N | Delta (2nd - 1st) | Only 1st | Only 2nd | Exact p-value |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        for pair, pinfo in summary["paired_mcnemar"].items():
+            lines.append(
+                f"| `{pair}` | {pinfo['n_paired']} | {pinfo['delta_pp_second_minus_first']:+.1f} pp | "
+                f"{pinfo['only_first_pass']} | {pinfo['only_second_pass']} | {pinfo['mcnemar_exact_p']:.4g} |"
+            )
+
+    return "\n".join(lines) + "\n"

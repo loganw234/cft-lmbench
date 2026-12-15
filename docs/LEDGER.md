@@ -49,3 +49,13 @@ Failures stay beside passes.
   2. `cft_lmbench/verify.py` computed `abs(g_mp - e_mp)` outside `mpmath.workdps(85)`, truncating `fp128`/`fp256` error checks to 15 digits (~`1e-17`); caught across all 16 `fp128`/`fp256` tasks and fixed by wrapping comparison loops in `mpmath.workdps(85)`.
   3. Seven subtle algebraic Tier-D symmetries caught by the Tier-D false-prior contrast gate (`cfta_arith_18_diff_of_squares` commutative `(a+b)*(a-b)`, `cfta_cmp_16_three_zone` missing equality boundary lane, `cfta_mem_20/22/23` zero-operand `add`/FMA-only accumulation, `cfta_num_24` zero-bias `add`, and `cftl_mix_24_fp256_piecewise_trig` triple-involution cancellation of `min<->max`, `< <-> >`, and `sin<->cos`); all 7 tightened so 250/250 tasks trigger `prior_leakage=True` when untranslated.
 - **Result:** `benchmark_lmbench_v1` frozen with 250/250 passing all 4 tiers, 250/250 failing Tiers B/C on canonical leak, 250/250 failing Tier D with `prior_leakage=True`, 0/114 overlap with `cft-fp256/programs/`, and 0 duplicate hashes.
+
+---
+
+## 2026-12-15 — Unified eval runner (`cft_lmbench/eval/`) & initial 32-instance smoke tests
+
+- **Built:** OpenAI-compatible HTTP runner (`runner_api.py` with 1-sample preflight reasoning-format probe, resumable JSONL logging, retry/backoff), offline scorer (`score_file.py`), and paired statistical analyzer (`stats.py`: 95% Wilson CIs, exact two-sided McNemar tests, difficulty × tier matrix, Tier-D `prior_leakage` diagnostics, and per-tier completion/reasoning token & latency tracking).
+- **Smoke tests (8 paired tasks × 4 tiers = 32 instances; `L1..L4`, `.cftl`/`.cfta`):**
+  - `deepseek-chat` (preflight auto-detected `plain`, 12s): Tier A `87.5%` (7/8), Tier B `100.0%` (8/8), Tier C `87.5%` (7/8), Tier D `75.0%` (6/8).
+  - `deepseek-reasoner` (preflight auto-detected `structured-api`, 40s): `100.0%` (8/8) across all 4 tiers — **with a 3.5× reasoning-token spike on Tier D** (`1,155.1` reasoning tokens / `6.70s` on Tier D vs `329.2` / `2.16s` on Tier B, `362.9` / `1.92s` on Tier C, and `762.4` / `3.55s` on Tier A).
+  - `gemini-flash` & `gemini-pro` (offline scorer pipeline check): `32/32` (`100%`) each — **methodological caveat recorded:** this smoke run passed all 4 tiers in one subagent context window; all real benchmark runs for subagents MUST isolate 1 subagent per tier (added to `AGENTS.md`).

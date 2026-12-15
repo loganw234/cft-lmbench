@@ -53,9 +53,15 @@ Never put model weights, venvs, or HF caches on `/mnt/c`.
 3. **Heterogeneous GPUs (`sm_89` 12 GiB + `sm_120` 16 GiB) and device indices.**
    Fix: Always set `export CUDA_DEVICE_ORDER=PCI_BUS_ID`.
 4. **Silent `<think>`-stripping on vLLM / reasoning models.**
-   Fix: Always decode with `skip_special_tokens=False` and apply strict cap-aware
-   scoring so truncated thoughts are never mis-scored as answers.
-5. **Keep commits local until reviewed, and include the co-author trailer:**
+   Fix: Always decode with `skip_special_tokens=False`, run the 1-sample preflight
+   format probe (`probe_reasoning_format`), and refuse unrecognized wrappers with
+   `unknown-reasoning-format`.
+5. **Subagent cross-tier contamination.**
+   Symptom: Passing Tiers A, B, C, and D of the same `task_id` into one subagent
+   context lets the examinee translate its own Tier A answer into Tiers B/C/D.
+   Fix: For real subagent evaluations, ALWAYS dispatch **one isolated subagent per
+   tier** (never mixing tiers of the same task in one context window).
+6. **Keep commits local until reviewed, and include the co-author trailer:**
    `Co-Authored-By: Gemini 4 Neon <noreply@google.com>`.
 
 ## The discipline that matters most here
