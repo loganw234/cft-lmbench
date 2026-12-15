@@ -248,7 +248,7 @@ except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
     sys.exit(0)"
 
-stage benchmark-v1 "all 60 base tasks x 4 tiers (240 instances) pass + 100% B/C leak & D trap verified" -- \
+stage benchmark-v1 "all 250 base tasks x 4 tiers (1,000 instances) pass + 100% B/C leak & D trap verified" -- \
   "$PYTHON" -m cft_lmbench.benchmark.freeze --check
 
 # ======================================================================

@@ -36,22 +36,26 @@ wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/verify/run.sh
 
 ## Benchmark suite (`benchmark_lmbench_v1`)
 
-`benchmark_lmbench_v1` freezes **60 paired base tasks × 4 tiers = 240 paired instances** (30 `.cftl` + 30 `.cfta`) across six balanced families (10 tasks each):
+`benchmark_lmbench_v1` freezes **250 paired base tasks × 4 tiers = 1,000 paired instances** (125 `.cftl` + 125 `.cfta`) across ten balanced families (25 tasks each) and four explicit difficulty strata (`L1`: 60, `L2`: 70, `L3`: 70, `L4`: 50), tightening single-seed 95% Wilson CIs to ±6.2 pp (vs ±10.3 pp at $N=90$ in `cft-llm`):
 
-| Language | Family | Tasks | What it exercises |
-| :--- | :--- | :---: | :--- |
-| `.cftl` | `cftl-flow-rk4` | 10 | Nonlinear ODE flows (`rk4` + `fma`/`sqrt`/`sin`/`cos`/`exp`/`log`/`abs`) |
-| `.cftl` | `cftl-transcend-map` | 10 | Discrete maps (`sin`, `cos`, `exp`, `log`, `expm1`, `log1p`, `exp2`, `log2`, `asin`, `acos`, `pown`, `rootn`) |
-| `.cftl` | `cftl-branch-compare` | 10 | Piecewise maps (`select`, `<`, `<=`, `>`, `>=`, `min`, `max`, `minnum`, `maxnum`, `rdn`) |
-| `.cfta` | `cfta-arith-minmax` | 10 | Float ALU arithmetic, sign, extrema, and directed rounding (`.rdn`/`.rup`) |
-| `.cfta` | `cfta-compare-branch` | 10 | Comparisons (`cmplt`, `cmple`), predicated `select`, clamping, thresholding |
-| `.cfta` | `cfta-bit-loop-scratch` | 10 | Bounded `repeat` loops, static/indexed scratch (`stl`/`ldl`/`stx`/`ldx`), raw integer bit ops, hardware `recip_seed`/`rsqrt_seed` Newton refinement |
+| Language | Family | Tasks | Difficulty (`L1/L2/L3/L4`) | What it exercises |
+| :--- | :--- | :---: | :---: | :--- |
+| `.cftl` | `cftl-flow-rk4` | 25 | 6 / 7 / 7 / 5 | Nonlinear ODE flows (`rk4`, `fma`, `sqrt`, `sin`/`cos`/`exp`/`log`/`abs`, `fp128`) |
+| `.cftl` | `cftl-transcend-map` | 25 | 6 / 7 / 7 / 5 | 1D–3D discrete maps (`sin`, `cos`, `exp`, `log`, `expm1`, `log1p`, `exp2`, `log2`, `asin`, `acos`, `pown`, `rootn`) |
+| `.cftl` | `cftl-branch-compare` | 25 | 6 / 7 / 7 / 5 | Piecewise maps & multi-zone decision trees (`select`, `<`/`<=`/`>`/`>=`, `min`/`max`, `minnum`/`maxnum`, `rdn`/`rup`) |
+| `.cftl` | `cftl-array-lattice` | 25 | 6 / 7 / 7 / 5 | Indexed & `cyclic` array maps and lattice ODEs (`for i in a..b`, Kuramoto, Toda, Lorenz-96, Gray-Scott, sine-Gordon) |
+| `.cftl` | `cftl-multiblock-mixed` | 25 | 6 / 7 / 7 / 5 | Multi-feature DAGs, directed rounding, `fp128` (`1e-18`), and `fp256` (`1e-30`) ultra-precision systems |
+| `.cfta` | `cfta-arith-minmax` | 25 | 6 / 7 / 7 / 5 | Float ALU arithmetic, norms, Chebyshev polynomials, directed-rounding intervals, TwoSum EFT, `fp128`/`fp256` |
+| `.cfta` | `cfta-compare-branch` | 25 | 6 / 7 / 7 / 5 | `cmplt`/`cmple`, cascaded `select` trees, `setact`/`actall` lane predication, `quiet`..`endquiet` |
+| `.cfta` | `cfta-loops-recurrence` | 25 | 6 / 7 / 7 / 5 | Bounded `repeat` loops, nested loops, Horner/geometric series, multi-deposit trajectories, hand-written Euler & RK2 |
+| `.cfta` | `cfta-scratch-memory` | 25 | 6 / 7 / 7 / 5 | Static `stl`/`ldl`, indexed `stx`/`ldx` (`+1`/`-1` post-step), prefix sums, 2-pass demean, FIR filter, 2×2 matvec, in-place 3-sort |
+| `.cfta` | `cfta-bits-seeds-numerical` | 25 | 6 / 7 / 7 / 5 | Raw integer bit ops (`iand`/`ior`/`ishl`/`ishr`/`iadd`/`isub`), `recip_seed`/`rsqrt_seed` Newton & Halley, vector normalization, quadratic root, `augadd`/`augerr` |
 
 Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmbench_v1_manifest.json`) is mechanically verified to satisfy four contrast invariants:
-- Passes Tiers A, B, C, and D bit-exact against an independent `mpmath`/`Fraction` oracle via `cft-fp256`.
+- Passes Tiers A, B, C, and D bit-exact against an independent `mpmath`/`Fraction` oracle via `cft-fp256` (at 85-digit working precision for `fp128`/`fp256`).
 - Fails Tiers B and C with `canonical-token-leak` when submitted untranslated.
 - Fails Tier D with `prior_leakage=True` when submitted untranslated (zero self-dual or no-op tasks).
-- Has 0% canonical-hash overlap with held-out `cft-fp256/programs/`.
+- Has 0% canonical-hash overlap with held-out `cft-fp256/programs/` (0/114) and 0 duplicate hashes within the suite.
 
 ## Multi-model reasoning-trace hygiene
 
@@ -59,7 +63,7 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 
 ## Status
 
-- **2026-12-15:** Initial repository scaffold, pinned `cft-fp256` authority loader, bijective 4-tier transform engine (`A`/`B`/`C`/`D`), multi-model reasoning-format registry + preflight probe, frozen 60-task × 4-tier (`240`-instance) `benchmark_lmbench_v1` manifest, and 7-stage `verify/run.sh --require-all` gate suite.
+- **2026-12-15:** Initial repository scaffold, pinned `cft-fp256` authority loader, bijective 4-tier transform engine (`A`/`B`/`C`/`D`), multi-model reasoning-format registry + preflight probe, frozen **250-task × 4-tier (`1,000`-instance)** difficulty-stratified `benchmark_lmbench_v1` manifest, and 7-stage `verify/run.sh --require-all` gate suite.
 - Next: build the unified evaluation runner (local vLLM/OpenAI-compatible + frontier APIs with preflight format probe) and run the first cross-model 4-tier evaluation matrix.
 
 ## License

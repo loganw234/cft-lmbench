@@ -37,3 +37,15 @@ Failures stay beside passes.
     1. `cftl_flow_03_lorenz63` collided with held-out `cft-fp256/programs/`; caught by `freeze.py` held-out hash check and replaced with `cftl_flow_03_rossler` (3D Rössler attractor).
     2. `cfta_arith_09_median3` was algebraically self-dual under `min <-> max` and therefore passed Tier D untranslated; caught by `freeze.py` Tier-D false-prior contrast control and replaced with `cfta_arith_09_max3`.
   - After both fixes, `benchmark_lmbench_v1` froze cleanly with 60/60 tasks passing all 4 tiers, 60/60 failing Tiers B/C on canonical leak, 60/60 failing Tier D with `prior_leakage=True`, and 0% overlap with `cft-fp256/programs/`.
+
+---
+
+## 2026-12-15 — Expanded `benchmark_lmbench_v1` to 250 stratified base tasks × 4 tiers = 1,000 paired instances
+
+- **Scale & stratification:** Expanded from 60 to **250 base tasks** (`125 .cftl` + `125 .cfta`) across 10 balanced families (25 each) and 4 difficulty strata (`L1`: 60, `L2`: 70, `L3`: 70, `L4`: 50), tightening single-seed 95% Wilson CIs from ±10.3 pp ($N=90$) to ±6.2 pp ($N=250$).
+- **Parallel verification (`cft_lmbench/benchmark/freeze.py`):** Added `ProcessPoolExecutor` verification collecting all errors in one pass across all 250 × 7 = 1,750 oracle evaluations.
+- **Real defects caught by mechanical gates during expansion (kept for the record):**
+  1. `cftl_flow_17_sir_epidemic` used `let inf = ...` (reserved IEEE infinity in `cft-fp256`); renamed to `rate`.
+  2. `cft_lmbench/verify.py` computed `abs(g_mp - e_mp)` outside `mpmath.workdps(85)`, truncating `fp128`/`fp256` error checks to 15 digits (~`1e-17`); caught across all 16 `fp128`/`fp256` tasks and fixed by wrapping comparison loops in `mpmath.workdps(85)`.
+  3. Seven subtle algebraic Tier-D symmetries caught by the Tier-D false-prior contrast gate (`cfta_arith_18_diff_of_squares` commutative `(a+b)*(a-b)`, `cfta_cmp_16_three_zone` missing equality boundary lane, `cfta_mem_20/22/23` zero-operand `add`/FMA-only accumulation, `cfta_num_24` zero-bias `add`, and `cftl_mix_24_fp256_piecewise_trig` triple-involution cancellation of `min<->max`, `< <-> >`, and `sin<->cos`); all 7 tightened so 250/250 tasks trigger `prior_leakage=True` when untranslated.
+- **Result:** `benchmark_lmbench_v1` frozen with 250/250 passing all 4 tiers, 250/250 failing Tiers B/C on canonical leak, 250/250 failing Tier D with `prior_leakage=True`, 0/114 overlap with `cft-fp256/programs/`, and 0 duplicate hashes.

@@ -164,31 +164,32 @@ def _check_and_run_cftl(
                 graph_sha,
                 {},
             )
-        for g_bits, e_val in zip(got_bits, expected):
-            g_mp = decode_to_mpf(auth, fmt_name, g_bits)
-            e_mp = mpmath.mpf(e_val)
-            if mpmath.isnan(g_mp) or mpmath.isinf(g_mp):
-                return (
-                    False,
-                    0.45,
-                    "non-finite-output",
-                    f"init[{idx}]: produced non-finite value {g_mp}",
-                    graph_sha,
-                    {},
-                )
-            diff = abs(g_mp - e_mp)
-            denom = max(abs(e_mp), mpmath.mpf(1))
-            err = float(diff / denom)
-            if diff > mpmath.mpf(abs_tol) and err > rel_tol:
-                return (
-                    False,
-                    0.50,
-                    "oracle-mismatch",
-                    f"init[{idx}]: got={g_mp}, expected={e_mp}, rel_err={err:.3e} > {rel_tol:.1e}",
-                    graph_sha,
-                    {"max_rel_err": err},
-                )
-            max_err = max(max_err, err)
+        with mpmath.workdps(85):
+            for g_bits, e_val in zip(got_bits, expected):
+                g_mp = decode_to_mpf(auth, fmt_name, g_bits)
+                e_mp = mpmath.mpf(e_val)
+                if mpmath.isnan(g_mp) or mpmath.isinf(g_mp):
+                    return (
+                        False,
+                        0.45,
+                        "non-finite-output",
+                        f"init[{idx}]: produced non-finite value {g_mp}",
+                        graph_sha,
+                        {},
+                    )
+                diff = abs(g_mp - e_mp)
+                denom = max(abs(e_mp), mpmath.mpf(1))
+                err = float(diff / denom)
+                if diff > mpmath.mpf(abs_tol) and err > rel_tol:
+                    return (
+                        False,
+                        0.50,
+                        "oracle-mismatch",
+                        f"init[{idx}]: got={g_mp}, expected={e_mp}, rel_err={err:.3e} > {rel_tol:.1e}",
+                        graph_sha,
+                        {"max_rel_err": err},
+                    )
+                max_err = max(max_err, err)
 
     return True, 1.0, None, "", graph_sha, {"max_rel_err": max_err}
 
@@ -260,31 +261,32 @@ def _check_and_run_cfta(
                 canon_hash,
                 {},
             )
-        for g_bits, e_val in zip(lane_out, expected):
-            g_mp = decode_to_mpf(auth, fmt_name, g_bits)
-            e_mp = mpmath.mpf(str(e_val)) if not isinstance(e_val, mpmath.mpf) else e_val
-            if mpmath.isnan(g_mp) or mpmath.isinf(g_mp):
-                return (
-                    False,
-                    0.45,
-                    "non-finite-output",
-                    f"lane[{idx}]: produced non-finite value {g_mp}",
-                    canon_hash,
-                    {},
-                )
-            diff = abs(g_mp - e_mp)
-            denom = max(abs(e_mp), mpmath.mpf(1))
-            err = float(diff / denom)
-            if diff > mpmath.mpf(abs_tol) and err > rel_tol:
-                return (
-                    False,
-                    0.50,
-                    "oracle-mismatch",
-                    f"lane[{idx}]: got={g_mp}, expected={e_mp}, rel_err={err:.3e}",
-                    canon_hash,
-                    {"max_rel_err": err},
-                )
-            max_err = max(max_err, err)
+        with mpmath.workdps(85):
+            for g_bits, e_val in zip(lane_out, expected):
+                g_mp = decode_to_mpf(auth, fmt_name, g_bits)
+                e_mp = mpmath.mpf(str(e_val)) if not isinstance(e_val, mpmath.mpf) else e_val
+                if mpmath.isnan(g_mp) or mpmath.isinf(g_mp):
+                    return (
+                        False,
+                        0.45,
+                        "non-finite-output",
+                        f"lane[{idx}]: produced non-finite value {g_mp}",
+                        canon_hash,
+                        {},
+                    )
+                diff = abs(g_mp - e_mp)
+                denom = max(abs(e_mp), mpmath.mpf(1))
+                err = float(diff / denom)
+                if diff > mpmath.mpf(abs_tol) and err > rel_tol:
+                    return (
+                        False,
+                        0.50,
+                        "oracle-mismatch",
+                        f"lane[{idx}]: got={g_mp}, expected={e_mp}, rel_err={err:.3e}",
+                        canon_hash,
+                        {"max_rel_err": err},
+                    )
+                max_err = max(max_err, err)
 
     return True, 1.0, None, "", canon_hash, {"max_rel_err": max_err}
 
