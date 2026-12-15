@@ -1,0 +1,561 @@
+{
+  "suite_version": "lmbench-v1",
+  "authority_commit": "2cbd7dd13f358cb37aed93b56296b5e1129f332f",
+  "prompt_version": "lmbench-v1",
+  "prompt_bundle_sha256": "907bd0850a9428472b4df1aae5d6279fc067d2584fdcc68513b4164e2674de86",
+  "tier_spec_sha256": {
+    "A:cftl": "bd8bf788dba825deed552fbb3ad540046387a8a0aff85d52c939a7b6aef3472a",
+    "A:cfta": "d37821a185e9afb653b000602326ef61daea4e2a1b97fa6b69865cfe6e2902e5",
+    "B:cftl": "1ab4280a3e062bd876886f527586104f2c44e3c468ba95b20601449142f297b9",
+    "B:cfta": "f081e54a1f1694b224a1c630d34dfc4ca70367f5ce8135af90e497280b584ca8",
+    "C:cftl": "766d9845e359f8973ba473d7105426d3febe34520cf166c910d71ba597cceb2c",
+    "C:cfta": "a17fae8d659e6ff54052c0da70657c9d88690d4451246b21cff833e8148526e2",
+    "D:cftl": "b916ef7413e93f9369e40b739ffae453e4bd219d02b24b6ee83345e4f34a3b90",
+    "D:cfta": "0f27ac3a6ad73d6732c2781f4ab9fa49b91f5390cdf0d7ce2692627187ce9d0a"
+  },
+  "n_base_tasks": 60,
+  "n_paired_instances": 240,
+  "heldout_programs_checked": 114,
+  "tasks": [
+    {
+      "task_id": "cftl_flow_01_damped_osc",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "221be55ffa76314d4940fe1415af8cb92f52a4383992f571090c8cd64cb8d600",
+      "canonical_hash": "ef2553511df511aa7942a059d9e3583b3d712b2b9e2df093be8ca7595065a652",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_flow_02_pendulum",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "90dacddb494d7fcacffca88f8e714b887c8e9fdf8d872e9d7e5b6844226759da",
+      "canonical_hash": "3df9b27b87ed7d515e33bce74bd9556b5da7e8a78ad50782f8417cbaea5c28ea",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_flow_03_rossler",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "a857829f9eff253e0e0828b1a807830bdd0b5d4f910980ec566f2d3fa3c93ac7",
+      "canonical_hash": "338c280890a370413360d8a9ac5e9488e5e108eccd5a243729648e3bef5d0acf",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_flow_04_vanderpol",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "44cb84e0f3125e4504fe3fb1357c10a138c58e064439cae7ecc072eed3ba8c72",
+      "canonical_hash": "626781595051df398d2c1b8a93c619cbdeab54547668ef347880c6761d5dafa9",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_flow_05_lotka_volterra",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "a2aa60725d3f7c689dbaebc9a00f7a73920a5ed4081558cbb91ce5af7e5f20ca",
+      "canonical_hash": "9413e2b02067e6a39ecbb131e4a41a4d8a9c00068d27c8e3e6c4547367e93b24",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_flow_06_gompertz",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "01deae117c9e0851307074fe54c81bfcc94fa4be00d410f3abeb23f5c233de44",
+      "canonical_hash": "d74a406ad5df809d62ff5f2aeb2b61db342725e80a7b361f1b8326a9347513c5",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_flow_07_kepler_radial",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "6fc9f10646f6ea2aa0a64a6e7487e3bbca2e4a5e2eafa622f4a9df040f101530",
+      "canonical_hash": "15538bdd09f0f0d0cc86149e78c3381c7e20a1dd49c74287570a9cee9e775568",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_flow_08_exp_cooling",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "f4fc25acba0e098d0b2cdc13ee0d8600705000545330290e894eaca085fa4dee",
+      "canonical_hash": "b5053818aca83f0877f7661560b5acd7825f07adcf50dac652f5e1da6ffd9fa1",
+      "tier_d_trap_code": "non-finite-output",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_flow_09_cosine_coupled",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "1109de6a7b876070bad841f04000497bec3cace1faab2f2a924adbd6d1af44b1",
+      "canonical_hash": "1d3e0e3bb4b533d6e4faeaf454b59323d53548488fcb97b302d170e678bfd83a",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_flow_10_duffing_abs",
+      "language": "cftl",
+      "family": "cftl-flow-rk4",
+      "prompt_sha256": "23c460fda46c35656f9dff0e89e0fe333cb64cdaf855687f838b56ce4517a383",
+      "canonical_hash": "a75574c86abdf20f05a2bd6af67c17873c27627c3757459c52cc2bcf6d0dee27",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_01_circle",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "701d0d0e0742c3fd906bcdee5d4188ed5e17b8e9d0f1116d391b5e42430dd957",
+      "canonical_hash": "fcb37277016d389470ab9ba9fd762781f9a4087d08880aa549738a703f812ebb",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_02_cosine_fixed",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "006a14083af7b465df71b42eb1276a8fbf032d92809e7d96a86b19d7e138f2c9",
+      "canonical_hash": "8c9943f3f7e88ea2eeddc093318c9a96e987a3528311b32143b5abbbfd8e3434",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_03_exp_decay",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "992a929a0353ef24c37ee27931cb142e3e6ed55a1c6763f1679038a715d377f0",
+      "canonical_hash": "b48bf9595e2648e11136943d73672f38db36f7aefccbb15f9729255545fa4378",
+      "tier_d_trap_code": "non-finite-output",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_04_log_shift",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "6ab4fa3c73e58e6d527ac0472feedf59d05ffebddca0cfb57bd2eeaf13694e5a",
+      "canonical_hash": "2e380874dbb3ed98379cf50c76894a4bc8dccdccb4eddc54c26d5a4ef6905107",
+      "tier_d_trap_code": "non-finite-output",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_05_expm1_step",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "3d73acd9b7ab6085761dad0758df098ec8c78c09fc9e400f9aad2409bf926541",
+      "canonical_hash": "5a4268a8bf723435ea628ae04b1c87209e2b18c2c076d312714d30358377c95a",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_06_log1p_step",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "359b1ad96b474bee146da07825e472a873ac43d06a2afe89b7d12023b64c7845",
+      "canonical_hash": "238759d95229a7b0db97fadd562c9f7b7c43555040a99460bf763379589693bc",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_07_exp2_log2",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "d7fab22d617d021a231b58dc796925021370984c79906cbe0e616b64e925e0cc",
+      "canonical_hash": "3b2ef3bd9e6c6a1a58bfe3c4c4e36e3f5bab91389b82cec1f0c9b91d918b23ba",
+      "tier_d_trap_code": "non-finite-output",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_08_asin_acos",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "3de7e05a0690695efc0e8c061f2e5a10420f9df24915d3505705606d4baa08a3",
+      "canonical_hash": "1295e7ac480f60a2a693180aeca02e713fb3114f6b5f882107a94be20d01b7b1",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_09_pown_cube",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "a6630df3c20673f395948822943c828cfcdc450d0f7b9bb75e36340ee47ed779",
+      "canonical_hash": "3e588e7003d3ab257c8df87d0e6eb1e0b4aac6f2d46f24cdb225ab980d293dd9",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_tmap_10_rootn_cbrt",
+      "language": "cftl",
+      "family": "cftl-transcend-map",
+      "prompt_sha256": "e60f6a0eb23202c63137a62a98280221781e87f73ff6de0054536068e2b8bad5",
+      "canonical_hash": "0949d48ce62f27ab53d0ae5c18493b1db52cf0b0d749bf1add6e0cc1781a9bad",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_01_tent",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "2eff4d3b671ea66994df1e35e1cb868febfb21283c2658d23d556a25a2238edb",
+      "canonical_hash": "6e74d649c6f6c3b0a6cb448ef14c7eda61e259111d791bd9d95cf3311add0d25",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_02_clamp_minmax",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "2ef54571c1e667a77c4841e47254b28347cbc374e43c5afcc5cb6317d36077eb",
+      "canonical_hash": "4f03a9693d43c4f06454788da4cb8654b99a4e40a4579b4a04dcbe4481fe178d",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_03_leaky_relu",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "fc6981a88a8cc5149b9a63e7498900bdab5eed6b45cc08e697797f3f1088c244",
+      "canonical_hash": "02056f4854a5c7b960f7656a1fd40ef4f2eea3ea2eb5525c9359528f88a1777c",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_04_asymmetric_gain",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "4ad37b4b5a7565acfa97f7217e08e3eea4607ad96bede60edbfc71e47b100d58",
+      "canonical_hash": "eb663c148c807bc30da19cf6a80c2dc3772af5cf328114945d89db1ef26684dd",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_05_threshold_decay",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "c77a971e1d71e5be7a96cc00bff59382f44f4aff1ba58acad599108a3baf7ed5",
+      "canonical_hash": "c5b1a529997366f0e82f11a3ec6044bb6fcb8fcfd2162c0c94c745ceb4ae7d9f",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_06_minnum_maxnum",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "ae16d9753d64300ce30b315a15d81eafc9a25f90851aedc6e3119a2e32f6bdca",
+      "canonical_hash": "9bebb169ffe8ba96e798340cdda8f3f6156f3fb7bc41f4a3851d8e39d9f3c52c",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_07_deadzone",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "659127ac5403fafde9445c08a1a39880246049712a5088f7b75c34afbe822243",
+      "canonical_hash": "6cf8451d51903151cddb1c1311db28163ce00e10771bf3082ab050c3a907edc1",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_08_coupled_sort",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "3dc0e2261fb1b6cb1ab5a8838889b181e1480ad1bd127752fe613cfb71aacefc",
+      "canonical_hash": "85f57f81f5f8ad0b8a6181c2f391c0b97495720b53e07dc1f80f6c60ab2d4513",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_09_sawtooth_fold",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "a97d7ea1edc34679d134a77df76ab1622631fdaadb26983fb8d2e2ffdc979f44",
+      "canonical_hash": "553d6ed8ea23cfe05be9cadd52e03e7b474672b0856590b1c196c4c9b6067772",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cftl_bcmp_10_rdn_map",
+      "language": "cftl",
+      "family": "cftl-branch-compare",
+      "prompt_sha256": "7ce2da3a361c6afb7dfaafb541bf59dfeaf25978edbf8c0f5695cbb90d18ee74",
+      "canonical_hash": "a5fc197ebd630071fe34ab7daa3fa40de0291cf9a54c13538a2b4310d5164a52",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_01_sum_ac",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "692660224fd35e5bcb57004fd6635095bb95961884106ebd20017831b702768d",
+      "canonical_hash": "8858b417384553ebcfc85d962adeff33953a20f8d75f0cc415fee3e0ccef4c47",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_02_diff_ac",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "79e1fd128db593af99175a94047669f93c7b15583a0af192b9c2d08e70764c25",
+      "canonical_hash": "20df06c7dd7abbcb593ad9c2eed7aa9cef0756a1d7ba9d2004b2c187da4b99fa",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_03_l1_diff",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "778f31c1cf122e2e72fddae18cb5ab7e3bfe38d9fba91903a57bd6aee9802e7a",
+      "canonical_hash": "be5a6969e3ef9134f6a2b2229a3e2d31cd3b069cd9270c8d801a92e73f368821",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_04_neg_sum",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "5c81570989f413ec7097469511c27b6cacb41ab17f2dff4c34938d0bad069d15",
+      "canonical_hash": "cb265fa0ad324d7ca70a5411a60eca5a1374212920ed5883a8c0fffb8ca4447c",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_05_range_span",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "3a35d54c5603db1307c30f163cc5a84479ce64a172d2d1c7b6d6e58822bbd8c8",
+      "canonical_hash": "5e73b1267cc39415ec4c74d9708e22e98776883596e179c971a79f957a750cc5",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_06_midpoint",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "a4e077354ae84506a1d8ede450a9abb85ba5a7b68d5b95d21696c4bb758e5f5a",
+      "canonical_hash": "a03cbb02b8f2bce73b1f58f669a9f964f63c09454096e04178a4cd512c4d2d05",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_07_abs_minus_abs",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "92683d44860878181c0e318804a30653b1f79b4136e9015c37d15d5b40c087d0",
+      "canonical_hash": "864bcfc0020240d88f60cd5699cecb7079dc83666ba3de270c3fe5270336da13",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_08_minnum_maxnum_pair",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "8477de3e53f12cc7fd92a35ef8f5690c8807b733e0af78fbaf08eff6a6fb9ee2",
+      "canonical_hash": "b8e81e22f32a992a8beeb0ebc8a8733c6d9665380276e5ff0d85ba67b44e5891",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_09_max3",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "232041169405d3b2ee472fd3c069d52f04b2253d33c9ac0b2efa4f0fb45adf2e",
+      "canonical_hash": "385fba7cc2410ed140c4c049ea4cee729b27704af9c8a65e15ab512df20802ed",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_arith_10_directed_bounds",
+      "language": "cfta",
+      "family": "cfta-arith-minmax",
+      "prompt_sha256": "a65db667d23182156c2df5f941c13be87bdeeec49d507ed4485e6e6ab51ce050",
+      "canonical_hash": "fa5d6eccbf79c0b43ddf1ed4edcbaa5a5a60d4144b7021e09e9eba322c996c87",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_01_relu",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "74849df724000764474bfafc16fb4da50f02c458afffc6ce87bf875e6c9e02c0",
+      "canonical_hash": "66903c5dcf8327bd8e6a6bd25ff189cefba7d6586e96b7494f0f3486267b33f8",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_02_strict_lt_flag",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "f089b55f4532458f902c486131b0f7f3dd18d502e102af6b862ce5fd71fca0ad",
+      "canonical_hash": "cf4caf75c305e9203d82cd03d2ea56ddd2ff3583bc4b84758fbf20e70b698dda",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_03_le_flag",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "75a5c2438a7c826218e12491fcc0b1c3677c13a2661a23a447862547d01f6dd4",
+      "canonical_hash": "71e2f5052d77759181f7bb025974f8f54f8adc407156a2701d08331d01faa6d1",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_04_cond_add_sub",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "4d6878ef32803fc81f3e2c53e7adbd6df14e96c0a73ea3af672123fb80f2326e",
+      "canonical_hash": "7b88735f5137061b1aabb6d6040cc873eaa64b051b129c32950431ceeed2dcc3",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_05_clamp_unit",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "1b759e63ef4d1f8eea8a857f0750f5ad00a5491ba5e2882a8c7cdad7d4f85675",
+      "canonical_hash": "592a98ca3fb12d27a01c4170077a28719d7026b3b6fc96c941fe84f8677709ac",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_06_step_select",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "9dc5b85eaa41478b308d54d6d93a56f91ea12ab721f14c3a3bdc7e5f80a0f42b",
+      "canonical_hash": "daa7adc39017d2a51a52c0574060058b5e7ef0a0c77c701b085f331f4f26605d",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_07_soft_threshold",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "cea6a538e35bb6885d730873bd3b3e7f9f5f27c29c70da9da2b97ce0c1efeadd",
+      "canonical_hash": "a54a1b3647be691a6a33ded43bf37363bfed3a113ab6c5e4b6115e1ddc616cdf",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_08_abs_select",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "b182bbb0a2dd971a14c67b93566cdf946a86f9ab876af26f3fb87fa87b230087",
+      "canonical_hash": "1c0329ec2c05f795b85c8815e949d7926441bbc8408c0b76241f1ff488097ef7",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_09_leaky_branch",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "f35a6a708c78673fcfc94f8ec36fdd6d290fbc23d62afda64959400412ec122e",
+      "canonical_hash": "e442044a9751a44687f5e2a99e8ecb5eee0e747b23bd8324a5c2be0dd25515e7",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_cmp_10_bounded_diff",
+      "language": "cfta",
+      "family": "cfta-compare-branch",
+      "prompt_sha256": "f66510679bf9b4d8b36b3bf9567f07e622c51674a744371cac32367724523d44",
+      "canonical_hash": "b859c2d76a2e8f75b1232b41e70a099bec4b4593791f42932e6f252500a0ef26",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_01_repeat_sum4",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "b27e165f3cccf7dc7b519e11192e4e5a30aea4011c309cad0d802c336541242d",
+      "canonical_hash": "c47eb5fcba083e079971f9d98c43b6d6d16ed3fa64f85e4db79ce30e6eabc1bc",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_02_repeat_sub3",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "0ca1b3561d2821bbb8799c4832c942591ba64f44ab472a352f62839bbfba0bef",
+      "canonical_hash": "06c13f91231f53aac913996c6cef43532630e4b7720b07a7ca8b6f2a0179da89",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_03_scratch_swap_diff",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "ef6393799bfe9070eb2c1789f1f9877e6e87af535eb32ee4ebc4684fee75519d",
+      "canonical_hash": "0e73d0fb1bca96c0e3121a44438e8542fc65448bf9e5f0e09a7b79a03b846351",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_04_indexed_scratch_sum",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "6d4cb3d39f56655834969d02e8cb6c4518ce9a4f4e467689f5476ddeaf3f2345",
+      "canonical_hash": "d04dda9d7b206b2d53a3dc0f9f4ef595ab99bb08e650e9030d54dd2bfff8169a",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_05_recip_newton",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "7d1a79130e9a9701341aba369305b48ad69a1736df1a4298fd2a1e58088264c8",
+      "canonical_hash": "8d7cf988369dd89fda735371723c946434332f81f03d2f8e8292467e96c3c6db",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_06_rsqrt_newton",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "59b262038779a5c0ecfab12ef41f0e12f527dd72ee4f8f5aa17da8a489debe27",
+      "canonical_hash": "f3d79171f305d7242385ca629c86b2eeb903a24bab88a4c85421032158e7e2b8",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_07_int_bit_abs",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "2811021f618b9cd199e58aa9d0b15125bbf9ab25df1c4ff5bfa1e01869f8e976",
+      "canonical_hash": "395cb30782bc7239f627693fa06ebaf58f308472293ecb452f98c5b419b2c032",
+      "tier_d_trap_code": "non-finite-output",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_08_int_force_neg",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "7845492c426ad3b2f585abff4c339546fdfcbf4055045fa6543cce966c925da3",
+      "canonical_hash": "c747de88455e8f7f0f0eff855ad26ca43a1df6da94a2405494298a650e4d7ee7",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_09_int_ulp_step",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "35f8970e89d8ba1ed4925f2ffdc89864f3a6bb8d9d360d565fcbd254050eb5a3",
+      "canonical_hash": "b40e0c48fa6deba16bf1cf7bdfc6c3b91b80d827d6e3f0ef4590cef5c4c5cd0e",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    },
+    {
+      "task_id": "cfta_loop_10_int_halve_exp",
+      "language": "cfta",
+      "family": "cfta-bit-loop-scratch",
+      "prompt_sha256": "e25ea209101cac019499678ec9f06bfb3ecd7dd85f9c68cfa2ebb1e483d85aaf",
+      "canonical_hash": "57fb0d82b81fd6d32089c05dcdf93fcb724d0c519765424d1dc11f4efae79ab9",
+      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_prior_leakage_verified": true
+    }
+  ]
+}

@@ -18,26 +18,13 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 import hashlib
 import importlib
-import re
 from typing import Any, Callable, Sequence
 
 import mpmath
 
 from .authority import Authority
+from .extract import ExtractionResult, ReasoningFormat, extract_program
 from .tiers import CanonicalTokenLeakError, get_tier_spec, surface_to_canonical
-
-
-_FENCE_RE = re.compile(r"```([a-zA-Z0-9_+-]*)\s*\n(.*?)```", re.DOTALL)
-_THINK_OPEN = "<think>"
-_THINK_CLOSE = "</think>"
-
-
-@dataclass(frozen=True)
-class ExtractionResult:
-    ok: bool
-    source: str
-    failure_code: str | None = None
-    failure_detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -51,6 +38,7 @@ class TierVerdict:
     canonical_source: str | None = None
     canonical_hash: str | None = None
     prior_leakage: bool = False
+    detected_format: str | None = None
     metrics: dict[str, Any] = field(default_factory=dict)
 
 
@@ -110,46 +98,6 @@ def decode_to_mpf(auth: Authority, fmt_name: str, bits: int, dps: int = 85) -> m
             return mpmath.mpf("-0.0") if u.sign else mpmath.mpf("0.0")
         val = mpmath.ldexp(mpmath.mpf(u.m), u.e)
         return -val if u.sign else val
-
-
-def extract_program(text: str, *, expected_lang: str) -> ExtractionResult:
-    """Extract a fenced code block after stripping completed <think>...</think> blocks.
-
-    Refuses unclosed <think> blocks loudly (`truncated-thinking`) so cap-truncated
-    reasoning traces can never masquerade as answers.
-    """
-    if not text or not text.strip():
-        return ExtractionResult(False, "", "empty-response", "model output was empty")
-
-    cleaned = text
-    while _THINK_OPEN in cleaned:
-        start = cleaned.find(_THINK_OPEN)
-        end = cleaned.find(_THINK_CLOSE, start + len(_THINK_OPEN))
-        if end < 0:
-            return ExtractionResult(
-                False,
-                "",
-                "truncated-thinking",
-                "unclosed <think> block (exceeded generation budget before answer)",
-            )
-        cleaned = cleaned[:start] + cleaned[end + len(_THINK_CLOSE):]
-
-    matches = list(_FENCE_RE.finditer(cleaned))
-    if matches:
-        chosen = None
-        for m in matches:
-            tag = m.group(1).strip().lower()
-            if tag == expected_lang.lower():
-                chosen = m.group(2)
-        if chosen is None:
-            chosen = matches[-1].group(2)
-        src = chosen.strip("\r\n") + "\n"
-        return ExtractionResult(True, src)
-
-    stripped = cleaned.strip("\r\n")
-    if stripped:
-        return ExtractionResult(True, stripped + "\n")
-    return ExtractionResult(False, "", "no-code-block", f"no {expected_lang} code found")
 
 
 def _check_and_run_cftl(
@@ -351,12 +299,30 @@ def verify_cftl_tier(
     reference_fn: Callable[[Sequence[Fraction], int], Sequence[mpmath.mpf]],
     rel_tol: float = 1e-9,
     abs_tol: float = 1e-12,
+    reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
+    reasoning_text: str | None = None,
+    finish_reason: str | None = None,
 ) -> TierVerdict:
     """Score a model's Tier-k .cftl output against the pinned cft-fp256 oracle."""
     spec = get_tier_spec(tier, "cftl")
-    ext = extract_program(raw_output, expected_lang="cftl")
+    ext = extract_program(
+        raw_output,
+        expected_lang="cftl",
+        reasoning_format=reasoning_format,
+        reasoning_text=reasoning_text,
+        finish_reason=finish_reason,
+    )
     if not ext.ok:
-        return TierVerdict(spec.tier, "cftl", False, 0.0, ext.failure_code, ext.failure_detail)
+        return TierVerdict(
+            spec.tier,
+            "cftl",
+            False,
+            0.0,
+            ext.failure_code,
+            ext.failure_detail,
+            detected_format=ext.detected_format,
+            metrics={"unknown_tags": list(ext.unknown_tags)} if ext.unknown_tags else {},
+        )
 
     try:
         canonical_src = surface_to_canonical(ext.source, spec.tier, "cftl")
@@ -368,6 +334,7 @@ def verify_cftl_tier(
             0.0,
             exc.code,
             str(exc),
+            detected_format=ext.detected_format,
             metrics={"leaked_tokens": list(exc.leaked)},
         )
 
@@ -404,6 +371,7 @@ def verify_cftl_tier(
         canonical_source=canonical_src,
         canonical_hash=chash,
         prior_leakage=prior_leak,
+        detected_format=ext.detected_format,
         metrics=metrics,
     )
 
@@ -418,12 +386,30 @@ def verify_cfta_tier(
     rel_tol: float = 1e-12,
     abs_tol: float = 1e-12,
     expected_format: str | None = None,
+    reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
+    reasoning_text: str | None = None,
+    finish_reason: str | None = None,
 ) -> TierVerdict:
     """Score a model's Tier-k .cfta output against the pinned cft-fp256 oracle."""
     spec = get_tier_spec(tier, "cfta")
-    ext = extract_program(raw_output, expected_lang="cfta")
+    ext = extract_program(
+        raw_output,
+        expected_lang="cfta",
+        reasoning_format=reasoning_format,
+        reasoning_text=reasoning_text,
+        finish_reason=finish_reason,
+    )
     if not ext.ok:
-        return TierVerdict(spec.tier, "cfta", False, 0.0, ext.failure_code, ext.failure_detail)
+        return TierVerdict(
+            spec.tier,
+            "cfta",
+            False,
+            0.0,
+            ext.failure_code,
+            ext.failure_detail,
+            detected_format=ext.detected_format,
+            metrics={"unknown_tags": list(ext.unknown_tags)} if ext.unknown_tags else {},
+        )
 
     try:
         canonical_src = surface_to_canonical(ext.source, spec.tier, "cfta")
@@ -435,6 +421,7 @@ def verify_cfta_tier(
             0.0,
             exc.code,
             str(exc),
+            detected_format=ext.detected_format,
             metrics={"leaked_tokens": list(exc.leaked)},
         )
 
@@ -471,5 +458,6 @@ def verify_cfta_tier(
         canonical_source=canonical_src,
         canonical_hash=chash,
         prior_leakage=prior_leak,
+        detected_format=ext.detected_format,
         metrics=metrics,
     )

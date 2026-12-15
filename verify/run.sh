@@ -31,7 +31,7 @@ export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 
 ONLY=""; SKIP=""; REQUIRE_ALL=0; LIST=0; RESUME=""; FRESH=0; BUDGET=""
 
-BUDGET_QUICK=authority,unit,controls-drift,controls-leak-b,controls-prior-d
+BUDGET_QUICK=authority,unit,controls-drift,controls-leak-b,controls-prior-d,controls-think-unknown
 BUDGET_FULL=""
 
 die () { echo "FATAL: $*" >&2; exit 2; }
@@ -235,6 +235,21 @@ try:
 except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
     sys.exit(0)"
+
+MUST_FAIL=1
+stage controls-think-unknown "unrecognized reasoning wrapper MUST be refused with unknown-reasoning-format" -- \
+  "$PYTHON" -c "import sys; from cft_lmbench.extract import extract_program
+try:
+    bt = chr(96) * 3
+    res = extract_program('<scratchpad>draft</scratchpad>\n' + bt + 'cftl\nsystem s\n' + bt, expected_lang='cftl')
+    print(res)
+    sys.exit(1 if (not res.ok and res.failure_code == 'unknown-reasoning-format') else 0)
+except Exception as e:
+    print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
+    sys.exit(0)"
+
+stage benchmark-v1 "all 60 base tasks x 4 tiers (240 instances) pass + 100% B/C leak & D trap verified" -- \
+  "$PYTHON" -m cft_lmbench.benchmark.freeze --check
 
 # ======================================================================
 
