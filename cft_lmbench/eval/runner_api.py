@@ -72,6 +72,7 @@ def _chat_completion_http(
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
+        "User-Agent": "cft-lmbench/0.1",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
