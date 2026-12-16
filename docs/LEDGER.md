@@ -77,3 +77,18 @@ Failures stay beside passes.
   - Tier D (`permuted`): **96.0%** (240/250, `[92.8%, 97.8%]`; `.cftl` 100.0%, `.cfta` 92.0%; 0/250 pure `prior_leakage`; 1,422 comp / **1,298 reas tok**) — McNemar vs A: **−3.2 pp** (8 vs 0 discordant, **$p = 0.0078$**)
   - Key finding: Test-time reasoning cuts the Tier-D accuracy drop from −32.4 pp (`deepseek-chat`) to −3.2 pp (`deepseek-reasoner`), while still showing a significant 8–0 paired Tier-D penalty concentrated exclusively in `.cfta` (`92.0%`) and a **+65% reasoning-token tax** on Tier D vs Tier B (`1,298` vs `786` reasoning tokens/task).
 - **In progress:** Local `qwen4-35b-a3b` @ `192.168.0.165:8080/v1` (`1,000` instances, 1 worker, `max_tokens=8192`).
+
+---
+
+## 2026-12-16 — Completed 1,000-instance local `qwen4-35b-a3b` sweep & overnight local GPU runs
+
+- **`qwen4-35b-a3b`** (`results/v1_1k_qwen4_35b_a3b_local/`, `192.168.0.165:8080/v1`, `temp=0.0`, `max_tokens=8192`, `7h 58m`, preflight=`structured-api`):
+  - Tier A (`canonical`): **90.4%** (226/250, `[86.1%, 93.5%]`; `.cftl` 91.2%, `.cfta` 89.6%; `1,297` tok, 5 trunc)
+  - Tier B (`opaque-names`): **87.6%** (219/250, `[82.9%, 91.1%]`; `.cftl` 95.2%, `.cfta` 80.0%; 4 canon leaks; `1,419` tok, 11 trunc) — McNemar vs A: −2.8 pp ($p = 0.324$)
+  - Tier C (`opaque-tokens`): **88.0%** (220/250, `[83.4%, 91.5%]`; `.cftl` **99.2%**, `.cfta` 76.8%; 12 canon leaks; `1,240` tok, 5 trunc) — McNemar vs A: −2.4 pp ($p = 0.3915$)
+  - Tier D (`permuted`): **81.2%** (203/250, `[75.9%, 85.6%]`; `.cftl` **97.6%**, `.cfta` **64.8%**; 0 pure `prior_leakage`; **`2,346` avg tok**, **37/47 = 78.7% failures from `truncated-thinking`!**) — McNemar vs A: **−9.2 pp** ($p = 0.00109$); vs B: −6.4 pp ($p = 0.0226$); vs C: −6.8 pp ($p = 0.0161$).
+  - **Key mechanistic contrast across the first 3 models:**
+    1. Non-reasoning (`deepseek-chat`) fails Tier D via **reflexive prior leakage** (44/107 failures = 41.1% valid Tier-A code, 0 truncations).
+    2. Mid-size reasoning (`qwen4-35b-a3b`, 8k budget) fails Tier D via **prior-suppression thinking exhaustion** (37/47 failures = 78.7% `truncated-thinking`, mean tokens nearly doubling `1,297 → 2,346`, `.cfta` dropping `89.6% → 64.8%`).
+    3. Frontier reasoning (`deepseek-reasoner`, 16k budget) absorbs most accuracy loss by paying a **+65% reasoning-token tax** (`1,298` vs `786` on Tier B), still dropping −3.2 pp ($p = 0.0078$) exclusively in `.cfta`.
+- **In progress (overnight local GPUs):** `qwen3-1.7b-base` on GPU 0 (RTX 4070) and `qwen3-4b-base` on GPU 1 (RTX 5060 Ti), with best `cft-llm` combined adapters (`qwen3-1.7b-combined-grpo`, `qwen3-4b-combined-star`) queued immediately on completion.

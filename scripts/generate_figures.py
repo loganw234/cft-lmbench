@@ -109,35 +109,21 @@ def plot_tier_profiles(summaries: list[dict], out_path: Path) -> None:
 
         ax1.errorbar(
             x, ys, yerr=[lo_err, hi_err],
-            color=st["color"], marker=st["marker"], lw=2.2, ms=7, capsize=4, capthick=1.2,
-            label=label,
+            color=st["color"], marker=st["marker"], lw=2.2, ms=6.5, capsize=3.5, capthick=1.1,
+            label=f"{label}  (A:{ys[0]:.1f}% → D:{ys[3]:.1f}%)",
         )
-        # Annotate exact percentages neatly clear of errorbar caps
-        for xi, yi, lo_e, hi_e in zip(x, ys, lo_err, hi_err):
-            if np.isfinite(yi):
-                if idx % 2 == 0:
-                    y_anchor = yi + hi_e
-                    dy = 6.5
-                else:
-                    y_anchor = yi - lo_e
-                    dy = -10.5
-                ax1.annotate(
-                    f"{yi:.1f}%", (xi, y_anchor), xytext=(0, dy),
-                    textcoords="offset points", ha="center", va="center",
-                    fontsize=8.3, color=st["color"], fontweight="bold",
-                )
 
-        ax2.plot(x, cftl_y, color=st["color"], marker=st["marker"], lw=2.0, ms=6, ls="-",
+        ax2.plot(x, cftl_y, color=st["color"], marker=st["marker"], lw=2.0, ms=5.5, ls="-",
                  label=f"{label} (.cftl)")
-        ax2.plot(x, cfta_y, color=st["color"], marker=st["marker"], lw=2.0, ms=6, ls="--",
+        ax2.plot(x, cfta_y, color=st["color"], marker=st["marker"], lw=2.0, ms=5.5, ls="--",
                  alpha=0.85, label=f"{label} (.cfta)")
 
     ax1.set_title("Overall Pass@1 Across Semantic-Shift Tiers (95% Wilson CI)")
     ax1.set_ylabel("Pass@1 (%)")
     ax1.set_xticks(x)
     ax1.set_xticklabels(TIER_LABELS)
-    ax1.set_ylim(0, 112)
-    ax1.legend(loc="lower left")
+    ax1.set_ylim(0, 108)
+    ax1.legend(loc="lower left", fontsize=8.4)
 
     ax2.set_title("Declarative (.cftl, solid) vs. Assembly (.cfta, dashed)")
     ax2.set_xticks(x)
@@ -199,46 +185,53 @@ def plot_difficulty_heatmaps(summaries: list[dict], out_path: Path) -> None:
 def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 5.2))
 
-    # Left: Tier D outcome decomposition (Pass / Pure Prior Leakage / Other Failure)
+    # Left: Tier D outcome decomposition (Pass / Pure Prior Leakage / Truncated Thinking / Other Failure)
     models = [s["model"] for s in summaries]
     y_pos = np.arange(len(models))
-    pass_pct, prior_pct, other_pct = [], [], []
+    pass_pct, prior_pct, trunc_pct, other_pct = [], [], [], []
     for s in summaries:
         ov = s.get("tiers", {}).get("D", {}).get("overall", {})
         n = max(1, ov.get("n", 1))
         p = 100.0 * ov.get("passed", 0) / n
         pl = 100.0 * ov.get("prior_leakage_count", 0) / n
-        ot = max(0.0, 100.0 - p - pl)
+        tr = 100.0 * ov.get("truncated_count", 0) / n
+        ot = max(0.0, 100.0 - p - pl - tr)
         pass_pct.append(p)
         prior_pct.append(pl)
+        trunc_pct.append(tr)
         other_pct.append(ot)
 
     pass_a = np.array(pass_pct)
     prior_a = np.array(prior_pct)
+    trunc_a = np.array(trunc_pct)
     other_a = np.array(other_pct)
 
     bar_h = 0.52
     ax1.barh(y_pos, pass_a, height=bar_h, color="#2d6a4f", label="Passed Tier D (obeyed permuted spec)")
     ax1.barh(y_pos, prior_a, left=pass_a, height=bar_h, color="#c84b31",
              label="Pure prior leakage (valid Tier-A code)")
-    ax1.barh(y_pos, other_a, left=pass_a + prior_a, height=bar_h, color="#94a3b8",
+    ax1.barh(y_pos, trunc_a, left=pass_a + prior_a, height=bar_h, color="#d97706",
+             label="Truncated thinking (budget exhaustion)")
+    ax1.barh(y_pos, other_a, left=pass_a + prior_a + trunc_a, height=bar_h, color="#94a3b8",
              label="Other failure (partial swap / syntax / math)")
 
-    for i, (p, pl, ot) in enumerate(zip(pass_a, prior_a, other_a)):
+    for i, (p, pl, tr, ot) in enumerate(zip(pass_a, prior_a, trunc_a, other_a)):
         if p >= 10:
-            ax1.text(p / 2, i, f"{p:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=9)
-        if pl >= 8:
-            ax1.text(p + pl / 2, i, f"{pl:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=9)
-        if ot >= 8:
-            ax1.text(p + pl + ot / 2, i, f"{ot:.1f}%", ha="center", va="center", color="#111827", fontweight="bold", fontsize=9)
+            ax1.text(p / 2, i, f"{p:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.8)
+        if pl >= 7:
+            ax1.text(p + pl / 2, i, f"{pl:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.8)
+        if tr >= 7:
+            ax1.text(p + pl + tr / 2, i, f"{tr:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.8)
+        if ot >= 7:
+            ax1.text(p + pl + tr + ot / 2, i, f"{ot:.1f}%", ha="center", va="center", color="#111827", fontweight="bold", fontsize=8.8)
 
     ax1.set_yticks(y_pos)
     ax1.set_yticklabels(models)
     ax1.invert_yaxis()
     ax1.set_xlim(0, 100)
     ax1.set_xlabel("Share of Tier D Tasks (%)")
-    ax1.set_title("Tier D (Permuted) Outcome & False-Prior Leakage")
-    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=1, fontsize=8.4)
+    ax1.set_title("Tier D (Permuted) Outcome & Failure Mode")
+    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=1, fontsize=8.2)
 
     # Right: Mean completion & reasoning tokens across Tiers A..D
     x = np.arange(len(TIERS))
@@ -268,7 +261,7 @@ def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
 
     fig.suptitle("The False-Prior Trap: Accuracy Decomposition & Thinking-Compute Tax",
                  fontsize=13, fontweight="bold", y=0.97)
-    fig.subplots_adjust(left=0.14, right=0.97, top=0.84, bottom=0.28, wspace=0.24)
+    fig.subplots_adjust(left=0.15, right=0.97, top=0.84, bottom=0.31, wspace=0.24)
     fig.savefig(out_path)
     plt.close(fig)
 

@@ -63,10 +63,11 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 
 ## Initial 1,000-instance (`250 × 4 tiers`) results
 
-| Model | Tier A (`canonical`) | Tier B (`opaque-names`) | Tier C (`opaque-tokens`) | Tier D (`permuted`) | Tier-D Prior Leak | Paired `A → D` McNemar |
+| Model | Tier A (`canonical`) | Tier B (`opaque-names`) | Tier C (`opaque-tokens`) | Tier D (`permuted`) | Tier-D Failure Signature | Paired `A → D` McNemar |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`deepseek-reasoner`** | **99.2%** (248/250) | **96.8%** (242/250) | **98.0%** (245/250) | **96.0%** (240/250) | 0/250 (0.0%) | −3.2 pp ($p = 0.0078$) |
-| **`deepseek-chat`** | **89.6%** (224/250) | **79.6%** (199/250) | **76.4%** (191/250) | **57.2%** (143/250) | **44/250 (17.6%)** | **−32.4 pp** ($p < 10^{-20}$) |
+| **`deepseek-reasoner`** | **99.2%** (248/250) | **96.8%** (242/250) | **98.0%** (245/250) | **96.0%** (240/250) | +65% reas. tokens vs B (`1,298` vs `786`) | −3.2 pp ($p = 0.0078$) |
+| **`qwen4-35b-a3b`** *(local)* | **90.4%** (226/250) | **87.6%** (219/250) | **88.0%** (220/250) | **81.2%** (203/250) | **37/47 (`78.7%`) `truncated-thinking` @ 8k** (`2,346` avg tok) | **−9.2 pp** ($p = 0.0011$) |
+| **`deepseek-chat`** | **89.6%** (224/250) | **79.6%** (199/250) | **76.4%** (191/250) | **57.2%** (143/250) | **44/107 (`41.1%`) pure `prior_leakage`** (`0` trunc) | **−32.4 pp** ($p < 10^{-20}$) |
 
 *Regenerate all figures directly from `results/*/summary.json` with `python scripts/generate_figures.py`.*
 
