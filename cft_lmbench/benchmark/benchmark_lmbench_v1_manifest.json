@@ -1,6 +1,6 @@
 {
   "suite_version": "lmbench-v1",
-  "authority_commit": "2cbd7dd13f358cb37aed93b56296b5e1129f332f",
+  "authority_commit": "f4c4f7ab51cad419796cc07efe23581a0060da71",
   "prompt_version": "lmbench-v1",
   "prompt_bundle_sha256": "907bd0850a9428472b4df1aae5d6279fc067d2584fdcc68513b4164e2674de86",
   "tier_spec_sha256": {

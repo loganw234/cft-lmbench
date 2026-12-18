@@ -86,7 +86,7 @@ def load_summaries(results_dir: Path) -> list[dict]:
 
 
 def plot_tier_profiles(summaries: list[dict], out_path: Path) -> None:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.8), sharey=True)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 5.6), sharey=True)
     x = np.arange(len(TIERS))
 
     for idx, s in enumerate(summaries):
@@ -113,38 +113,74 @@ def plot_tier_profiles(summaries: list[dict], out_path: Path) -> None:
             label=f"{label}  (A:{ys[0]:.1f}% → D:{ys[3]:.1f}%)",
         )
 
-        ax2.plot(x, cftl_y, color=st["color"], marker=st["marker"], lw=2.0, ms=5.5, ls="-",
-                 label=f"{label} (.cftl)")
-        ax2.plot(x, cfta_y, color=st["color"], marker=st["marker"], lw=2.0, ms=5.5, ls="--",
-                 alpha=0.85, label=f"{label} (.cfta)")
+        ax2.plot(x, cftl_y, color=st["color"], marker=st["marker"], lw=2.0, ms=5.5, ls="-")
+        ax2.plot(x, cfta_y, color=st["color"], marker=st["marker"], lw=2.0, ms=5.5, ls="--", alpha=0.85)
 
     ax1.set_title("Overall Pass@1 Across Semantic-Shift Tiers (95% Wilson CI)")
     ax1.set_ylabel("Pass@1 (%)")
     ax1.set_xticks(x)
     ax1.set_xticklabels(TIER_LABELS)
-    ax1.set_ylim(0, 108)
-    ax1.legend(loc="lower left", fontsize=8.4)
+    ax1.set_ylim(-2, 108)
 
     ax2.set_title("Declarative (.cftl, solid) vs. Assembly (.cfta, dashed)")
     ax2.set_xticks(x)
     ax2.set_xticklabels(TIER_LABELS)
-    ax2.legend(loc="lower left", fontsize=8.4)
+
+    # Clean bottom legends outside plot axes so lower-tier curves are never obscured.
+    ax1.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.17),
+        ncol=2 if len(summaries) >= 4 else 1,
+        fontsize=8.3,
+        columnspacing=1.1,
+    )
+    from matplotlib.lines import Line2D
+    style_handles = [
+        Line2D([0], [0], color="#334155", lw=2.2, ls="-", label=".cftl (declarative)"),
+        Line2D([0], [0], color="#334155", lw=2.2, ls="--", label=".cfta (assembly)"),
+    ]
+    model_handles = [
+        Line2D(
+            [0], [0],
+            color=MODEL_STYLES[i % len(MODEL_STYLES)]["color"],
+            marker=MODEL_STYLES[i % len(MODEL_STYLES)]["marker"],
+            lw=2.0, ms=5.5, label=s["model"],
+        )
+        for i, s in enumerate(summaries)
+    ]
+    ax2.legend(
+        handles=style_handles + model_handles,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.17),
+        ncol=3 if len(summaries) >= 4 else 2,
+        fontsize=8.3,
+        columnspacing=1.1,
+    )
 
     n_tasks = summaries[0]["tiers"]["A"]["overall"]["n"] if summaries else 0
     fig.suptitle(f"cft-lmbench v1 — Four-Tier Semantic-Shift Profiles (N = {n_tasks} paired tasks/tier)",
-                 fontsize=13, fontweight="bold", y=0.98)
-    fig.tight_layout(rect=(0, 0, 1, 0.94))
+                 fontsize=13, fontweight="bold", y=0.97)
+    fig.subplots_adjust(left=0.06, right=0.98, top=0.87, bottom=0.28, wspace=0.08)
     fig.savefig(out_path)
     plt.close(fig)
 
 
 def plot_difficulty_heatmaps(summaries: list[dict], out_path: Path) -> None:
     n_models = len(summaries)
-    fig, axes = plt.subplots(1, n_models, figsize=(5.4 * n_models + 0.8, 4.4), squeeze=False)
+    if n_models <= 3:
+        nrows, ncols = 1, n_models
+        fig, axes = plt.subplots(nrows, ncols, figsize=(4.9 * ncols + 1.0, 4.4), squeeze=False)
+    else:
+        ncols = 3
+        nrows = (n_models + ncols - 1) // ncols
+        fig, axes = plt.subplots(nrows, ncols, figsize=(14.4, 4.15 * nrows + 0.6), squeeze=False)
 
     im = None
+    flat_axes = axes.ravel()
+    used_axes = []
     for idx, s in enumerate(summaries):
-        ax = axes[0, idx]
+        ax = flat_axes[idx]
+        used_axes.append(ax)
         mat = np.full((len(DIFFS), len(TIERS)), np.nan)
         counts = [["" for _ in TIERS] for _ in DIFFS]
         tiers = s.get("tiers", {})
@@ -162,28 +198,34 @@ def plot_difficulty_heatmaps(summaries: list[dict], out_path: Path) -> None:
         ax.set_yticklabels(DIFFS)
         ax.set_title(s["model"])
         ax.grid(False)
+        if idx % ncols == 0:
+            ax.set_ylabel("Difficulty Stratum")
         for r in range(len(DIFFS)):
             for c in range(len(TIERS)):
                 val = mat[r, c]
                 if np.isfinite(val):
                     txt_color = "#ffffff" if val >= 62.0 else "#111827"
                     ax.text(c, r, counts[r][c], ha="center", va="center",
-                            fontsize=9, fontweight="bold", color=txt_color)
+                            fontsize=9.2, fontweight="bold", color=txt_color)
 
-    axes[0, 0].set_ylabel("Difficulty Stratum")
-    if im is not None:
-        cbar = fig.colorbar(im, ax=axes.ravel().tolist(), fraction=0.025, pad=0.03)
-        cbar.set_label("Pass@1 (%)")
+    for idx in range(n_models, len(flat_axes)):
+        flat_axes[idx].axis("off")
 
     fig.suptitle("Difficulty (L1–L4) × Semantic-Shift Tier Pass Rate",
-                 fontsize=13, fontweight="bold", y=0.98)
-    fig.subplots_adjust(left=0.08, right=0.88, top=0.84, bottom=0.12, wspace=0.18)
+                 fontsize=13.5, fontweight="bold", y=0.97)
+    fig.subplots_adjust(left=0.06, right=0.90, top=0.89 if nrows > 1 else 0.84,
+                        bottom=0.08 if nrows > 1 else 0.12, wspace=0.18, hspace=0.30)
+    if im is not None:
+        cax = fig.add_axes([0.92, 0.12, 0.018, 0.74])
+        cbar = fig.colorbar(im, cax=cax)
+        cbar.set_label("Pass@1 (%)")
+
     fig.savefig(out_path)
     plt.close(fig)
 
 
 def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 5.2))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.7))
 
     # Left: Tier D outcome decomposition (Pass / Pure Prior Leakage / Truncated Thinking / Other Failure)
     models = [s["model"] for s in summaries]
@@ -206,7 +248,7 @@ def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
     trunc_a = np.array(trunc_pct)
     other_a = np.array(other_pct)
 
-    bar_h = 0.52
+    bar_h = 0.56
     ax1.barh(y_pos, pass_a, height=bar_h, color="#2d6a4f", label="Passed Tier D (obeyed permuted spec)")
     ax1.barh(y_pos, prior_a, left=pass_a, height=bar_h, color="#c84b31",
              label="Pure prior leakage (valid Tier-A code)")
@@ -216,14 +258,14 @@ def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
              label="Other failure (partial swap / syntax / math)")
 
     for i, (p, pl, tr, ot) in enumerate(zip(pass_a, prior_a, trunc_a, other_a)):
-        if p >= 10:
-            ax1.text(p / 2, i, f"{p:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.8)
+        if p >= 9:
+            ax1.text(p / 2, i, f"{p:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.6)
         if pl >= 7:
-            ax1.text(p + pl / 2, i, f"{pl:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.8)
+            ax1.text(p + pl / 2, i, f"{pl:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.6)
         if tr >= 7:
-            ax1.text(p + pl + tr / 2, i, f"{tr:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.8)
+            ax1.text(p + pl + tr / 2, i, f"{tr:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.6)
         if ot >= 7:
-            ax1.text(p + pl + tr + ot / 2, i, f"{ot:.1f}%", ha="center", va="center", color="#111827", fontweight="bold", fontsize=8.8)
+            ax1.text(p + pl + tr + ot / 2, i, f"{ot:.1f}%", ha="center", va="center", color="#111827", fontweight="bold", fontsize=8.6)
 
     ax1.set_yticks(y_pos)
     ax1.set_yticklabels(models)
@@ -231,37 +273,53 @@ def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
     ax1.set_xlim(0, 100)
     ax1.set_xlabel("Share of Tier D Tasks (%)")
     ax1.set_title("Tier D (Permuted) Outcome & Failure Mode")
-    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=1, fontsize=8.2)
+    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=1, fontsize=8.3)
 
     # Right: Mean completion & reasoning tokens across Tiers A..D
     x = np.arange(len(TIERS))
-    width = 0.72 / max(1, len(summaries))
+    width = 0.78 / max(1, len(summaries))
+    max_tok = 1.0
     for idx, s in enumerate(summaries):
         st = MODEL_STYLES[idx % len(MODEL_STYLES)]
         tiers = s.get("tiers", {})
         ctoks = [tiers.get(t, {}).get("overall", {}).get("mean_completion_tokens") or 0.0 for t in TIERS]
         rtoks = [tiers.get(t, {}).get("overall", {}).get("mean_reasoning_tokens") for t in TIERS]
+        max_tok = max(max_tok, max(ctoks) if ctoks else 1.0)
         offset = (idx - (len(summaries) - 1) / 2.0) * width
-        bars = ax2.bar(x + offset, ctoks, width=width * 0.92, color=st["color"], alpha=0.88, label=s["model"])
+        bars = ax2.bar(x + offset, ctoks, width=width * 0.90, color=st["color"], alpha=0.88, label=s["model"])
         # Overlay reasoning portion if present
         if any(r is not None for r in rtoks):
             rvals = [r or 0.0 for r in rtoks]
-            ax2.bar(x + offset, rvals, width=width * 0.92, color="none", edgecolor="#ffffff", hatch="///", linewidth=0.5)
+            ax2.bar(x + offset, rvals, width=width * 0.90, color="none", edgecolor="#ffffff", hatch="///", linewidth=0.5)
         for b, val in zip(bars, ctoks):
             if val > 0:
-                ax2.text(b.get_x() + b.get_width() / 2, val + 22, f"{val:.0f}",
-                         ha="center", va="bottom", fontsize=8, color=st["color"], fontweight="bold")
+                ax2.text(
+                    b.get_x() + b.get_width() / 2,
+                    val + max_tok * 0.018,
+                    f"{val:.0f}",
+                    ha="center",
+                    va="bottom",
+                    rotation=90,
+                    fontsize=7.8,
+                    color=st["color"],
+                    fontweight="bold",
+                )
 
     ax2.set_xticks(x)
     ax2.set_xticklabels([f"Tier {t}" for t in TIERS])
     ax2.set_ylabel("Mean Completion Tokens / Task")
     ax2.set_title("Test-Time Token Cost Across Tiers (Hatched = Reasoning)")
-    ax2.set_ylim(0, max(1.0, ax2.get_ylim()[1] * 1.15))
-    ax2.legend(loc="upper left")
+    ax2.set_ylim(0, max_tok * 1.24)
+    ax2.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.17),
+        ncol=2 if len(summaries) >= 4 else 1,
+        fontsize=8.4,
+    )
 
     fig.suptitle("The False-Prior Trap: Accuracy Decomposition & Thinking-Compute Tax",
                  fontsize=13, fontweight="bold", y=0.97)
-    fig.subplots_adjust(left=0.15, right=0.97, top=0.84, bottom=0.31, wspace=0.24)
+    fig.subplots_adjust(left=0.14, right=0.97, top=0.86, bottom=0.29, wspace=0.22)
     fig.savefig(out_path)
     plt.close(fig)
 
@@ -273,9 +331,9 @@ def plot_family_breakdown(summaries: list[dict], out_path: Path) -> None:
         fam_set.update(s.get("tiers", {}).get("A", {}).get("by_family", {}).keys())
     families = sorted(fam_set, key=lambda f: (0 if f.startswith("cftl") else 1, f))
 
-    fig, ax = plt.subplots(figsize=(10.8, 5.4))
+    fig, ax = plt.subplots(figsize=(11.2, 6.2))
     y = np.arange(len(families))
-    offsets = np.linspace(-0.22, 0.22, len(summaries)) if len(summaries) > 1 else [0.0]
+    offsets = np.linspace(-0.28, 0.28, len(summaries)) if len(summaries) > 1 else [0.0]
 
     for idx, s in enumerate(summaries):
         st = MODEL_STYLES[idx % len(MODEL_STYLES)]
@@ -287,10 +345,9 @@ def plot_family_breakdown(summaries: list[dict], out_path: Path) -> None:
 
         for j in range(len(families)):
             if np.isfinite(a_vals[j]) and np.isfinite(d_vals[j]):
-                ax.plot([d_vals[j], a_vals[j]], [yi[j], yi[j]], color=st["color"], lw=2.0, alpha=0.55)
-        ax.scatter(a_vals, yi, color=st["color"], marker="o", s=58, zorder=4, label=f"{s['model']} — Tier A")
-        ax.scatter(d_vals, yi, color="#ffffff", edgecolor=st["color"], marker="D", s=56, lw=1.8, zorder=5,
-                   label=f"{s['model']} — Tier D")
+                ax.plot([d_vals[j], a_vals[j]], [yi[j], yi[j]], color=st["color"], lw=2.0, alpha=0.58)
+        ax.scatter(a_vals, yi, color=st["color"], marker="o", s=54, zorder=4)
+        ax.scatter(d_vals, yi, color="#ffffff", edgecolor=st["color"], marker="D", s=50, lw=1.8, zorder=5)
 
     # Separator between .cftl and .cfta families
     n_cftl = sum(1 for f in families if f.startswith("cftl"))
@@ -303,8 +360,25 @@ def plot_family_breakdown(summaries: list[dict], out_path: Path) -> None:
     ax.set_xlim(-2, 105)
     ax.set_xlabel("Pass@1 (%)")
     ax.set_title("Per-Family Semantic-Shift Drop: Tier A (filled circle) → Tier D (open diamond)")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=min(4, max(2, len(summaries))), fontsize=8.6)
-    fig.subplots_adjust(left=0.22, right=0.97, top=0.91, bottom=0.22)
+
+    from matplotlib.lines import Line2D
+    marker_handles = [
+        Line2D([0], [0], color="#334155", marker="o", ls="none", ms=7, label="Tier A (canonical)"),
+        Line2D([0], [0], color="#334155", marker="D", mfc="#ffffff", mew=1.8, ls="none", ms=7, label="Tier D (permuted)"),
+    ]
+    model_handles = [
+        Line2D([0], [0], color=MODEL_STYLES[i % len(MODEL_STYLES)]["color"], lw=3.0, label=s["model"])
+        for i, s in enumerate(summaries)
+    ]
+    ax.legend(
+        handles=marker_handles + model_handles,
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.11),
+        ncol=4,
+        fontsize=8.6,
+        columnspacing=1.2,
+    )
+    fig.subplots_adjust(left=0.22, right=0.97, top=0.92, bottom=0.19)
     fig.savefig(out_path)
     plt.close(fig)
 

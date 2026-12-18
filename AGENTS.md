@@ -22,8 +22,8 @@ skip a failure.
 ## The authority
 
 `cft-fp256`'s `python/cft_golden` (`lang`, `asm`, `seq`, `softfloat`) and
-`python/cftc`, pinned at commit `2cbd7dd13f358cb37aed93b56296b5e1129f332f`
-(language version `1.4`; `python/` byte-identical to `cft-llm`'s `6196267e`) in `cft_lmbench/authority.py`, **is the authority**.
+`python/cftc`, pinned at commit `f4c4f7ab51cad419796cc07efe23581a0060da71`
+(language version `1.4`; `python/` tree `8f9a480d` byte-identical to `cft-llm`'s `6196267e` and `2cbd7dd1`) in `cft_lmbench/authority.py`, **is the authority**.
 
 - Never reimplement a `.cftl` or `.cfta` parser, compiler, or simulator in `cft-lmbench`.
 - Every tier (`A`, `B`, `C`, `D`) is a strict, invertible token-level bijection

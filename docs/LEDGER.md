@@ -91,4 +91,31 @@ Failures stay beside passes.
     1. Non-reasoning (`deepseek-chat`) fails Tier D via **reflexive prior leakage** (44/107 failures = 41.1% valid Tier-A code, 0 truncations).
     2. Mid-size reasoning (`qwen4-35b-a3b`, 8k budget) fails Tier D via **prior-suppression thinking exhaustion** (37/47 failures = 78.7% `truncated-thinking`, mean tokens nearly doubling `1,297 → 2,346`, `.cfta` dropping `89.6% → 64.8%`).
     3. Frontier reasoning (`deepseek-reasoner`, 16k budget) absorbs most accuracy loss by paying a **+65% reasoning-token tax** (`1,298` vs `786` on Tier B), still dropping −3.2 pp ($p = 0.0078$) exclusively in `.cfta`.
-- **In progress (overnight local GPUs):** `qwen3-1.7b-base` on GPU 0 (RTX 4070) and `qwen3-4b-base` on GPU 1 (RTX 5060 Ti), with best `cft-llm` combined adapters (`qwen3-1.7b-combined-grpo`, `qwen3-4b-combined-star`) queued immediately on completion.
+- **In progress (overnight local GPUs):** `qwen3-1.7b-base` on GPU 0 (RTX 4070) and `qwen3-4b-base` on GPU 1 (RTX 5060 Ti), paused cleanly after completing Tiers A–C on 2026-12-16 (`780/1,000` and `762/1,000` saved) to free both GPUs for a 24-hour external job.
+
+---
+
+## 2026-12-17 — Authority pin bump (`2cbd7dd1` → `f4c4f7ab`) & local Tier-D resume
+
+- **Refusal observed:** Resuming `runner_local.py` properly refused `cft-fp256` drift with `AuthorityDriftError` (`authority-commit-drift`: `f4c4f7ab51cad419796cc07efe23581a0060da71 != 2cbd7dd13f358cb37aed93b56296b5e1129f332f`).
+- **Audit:** `git log --oneline 2cbd7dd1..f4c4f7ab` contains only two automated nightly telemetry commits (`4b7317d1` night 43, `f4c4f7ab` night 44) modifying exclusively `site/nightly.json`. Verified `git rev-parse <sha>:python` is byte-identical (`8f9a480d7bef8d34bbdb2ecc61fd5051760965c0`) across `6196267e`, `2cbd7dd1`, and `f4c4f7ab`.
+- **Action:** Explicitly updated `CFT_FP256_COMMIT` to `f4c4f7ab51cad419796cc07efe23581a0060da71` in `cft_lmbench/authority.py`, `AGENTS.md`, `README.md`, and refreshed `benchmark_lmbench_v1_manifest.json` via `freeze.py`. Resuming Tier D on `qwen3-1.7b-base` (220 items left) and `qwen3-4b-base` (238 items left).
+
+---
+
+## 2026-12-17 (late) — Completed 1,000-instance local GPU base runs (`qwen3-1.7b-base`, `qwen3-4b-base`) & 5-model figures
+
+- **`qwen3-1.7b-base`** (`results/v1_1k_qwen3_1.7b_base/`, `unsloth/Qwen3-1.7B` BF16 on GPU 0 RTX 4070, `batch=2`, `max_new=8192`, `vram_cap=0.78`, `temp=0.6`, `seed=42`):
+  - Tier A (`canonical`): **19.6%** (49/250, `[15.2%, 25.0%]`; `.cftl` 35.2%, `.cfta` 4.0%; `3,741` tok, 50 trunc)
+  - Tier B (`opaque-names`): **17.2%** (43/250, `[13.0%, 22.4%]`; `.cftl` 26.4%, `.cfta` 8.0%; 20 canon leaks; `4,125` tok, 49 trunc) — McNemar vs A: −2.4 pp ($p = 0.4966$)
+  - Tier C (`opaque-tokens`): **7.2%** (18/250, `[4.6%, 11.1%]`; `.cftl` **6.4%**, `.cfta` 8.0%; **38 canon leaks**; `4,850` tok, 53 trunc) — McNemar vs A: **−12.4 pp** ($p = 2.2 \times 10^{-5}$); vs B: **−10.0 pp** ($p = 7.0 \times 10^{-5}$)
+  - Tier D (`permuted`): **3.2%** (8/250, `[1.6%, 6.2%]`; `.cftl` 4.0%, `.cfta` 2.4%; **32/250 = 12.8% pure `prior_leakage`**; **61/250 = 24.4% `truncated-thinking`**; `4,216` tok) — McNemar vs A: **−16.4 pp** ($p = 1.31 \times 10^{-8}$); vs B: **−14.0 pp** ($p = 1.77 \times 10^{-7}$); vs C: −4.0 pp ($p = 0.0639$).
+- **`qwen3-4b-base`** (`results/v1_1k_qwen3_4b_base/`, `unsloth/Qwen3-4B` BF16 on GPU 1 RTX 5060 Ti, `batch=1`, `max_new=8192`, `vram_cap=0.78`, `temp=0.6`, `seed=42`):
+  - Tier A (`canonical`): **67.6%** (169/250, `[61.6%, 73.1%]`; `.cftl` 92.0%, `.cfta` 43.2%; `2,467` tok, 14 trunc)
+  - Tier B (`opaque-names`): **64.4%** (161/250, `[58.3%, 70.1%]`; `.cftl` 83.2%, `.cfta` 45.6%; 1 canon leak; `2,695` tok, 13 trunc) — McNemar vs A: −3.2 pp ($p = 0.3891$)
+  - Tier C (`opaque-tokens`): **56.8%** (142/250, `[50.6%, 62.8%]`; `.cftl` **76.8%**, `.cfta` 36.8%; 6 canon leaks; `3,138` tok, 22 trunc) — McNemar vs A: **−10.8 pp** ($p = 0.00244$); vs B: **−7.6 pp** ($p = 0.0319$)
+  - Tier D (`permuted`): **44.8%** (112/250, `[38.8%, 51.0%]`; `.cftl` 61.6%, `.cfta` 28.0%; **25/250 = 10.0% pure `prior_leakage`**; **24/250 = 9.6% `truncated-thinking`**; **`3,999` avg tok = +62% vs Tier A**) — McNemar vs A: **−22.8 pp** ($p = 7.24 \times 10^{-10}$); vs B: **−19.6 pp** ($p = 1.0 \times 10^{-6}$); vs C: **−12.0 pp** ($p = 0.00259$).
+- **Key findings added by the 1.7B & 4B local baselines:**
+  1. **Scale cliff on Tier C (structural opacity):** Moving from `1.7B` to `4B` yields a nearly **8× jump** overall (`7.2% → 56.8%`) and a **12× jump** on `.cftl` (`6.4% → 76.8%`), while canonical-token leakage drops `38 → 6`.
+  2. **Mixed failure regime at small scale on Tier D:** Unlike `qwen4-35b-a3b` (0 pure prior leaks, failure dominated by 8k truncation) and `deepseek-chat` (44 pure prior leaks, 0 truncations), both `qwen3-4b-base` and `qwen3-1.7b-base` exhibit *both* direct prior leakage (`10.0%` and `12.8%`) *and* substantial thinking-budget exhaustion (`9.6%` and `24.4%`).
+- **Visuals:** Updated `scripts/generate_figures.py` for clean 5-model layout (external bottom legends on `tier_profiles.png`, 2×3 grid on `difficulty_heatmap.png`, rotated token counts + bottom legend on `tier_d_prior_trap.png`, consolidated color/marker legend on `family_breakdown.png`) and visually verified all 4 regenerated PNGs. Both local GPUs left idle as requested.

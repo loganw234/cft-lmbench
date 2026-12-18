@@ -16,7 +16,7 @@
 Every tier is defined as a **strict, invertible token-level bijection** $T_k: \text{Canonical} \leftrightarrow \text{Surface}_k$ (`cft_lmbench/tiers.py`). `cft-lmbench` never reimplements a parser, compiler, or simulator:
 
 1. Model output in Tier $k$ is validated for surface compliance — in Tiers B and C, writing forbidden canonical tokens (e.g. `sin`, `add`) is refused with code `canonical-token-leak`.
-2. Surface code is mapped back to canonical `.cftl` / `.cfta` via $T_k^{-1}$ and compiled, executed, and numerically verified by the pinned [`cft-fp256`](https://github.com/loganw234/cft-fp256) authority (`commit 2cbd7dd13f358cb37aed93b56296b5e1129f332f`, language `v1.4`).
+2. Surface code is mapped back to canonical `.cftl` / `.cfta` via $T_k^{-1}$ and compiled, executed, and numerically verified by the pinned [`cft-fp256`](https://github.com/loganw234/cft-fp256) authority (`commit f4c4f7ab51cad419796cc07efe23581a0060da71`, language `v1.4`).
 3. On **Tier D**, any failed candidate is also evaluated *untranslated* against the Tier A oracle to measure **`prior_leakage`** — direct mechanical evidence that the model ignored the permuted specification and emitted a standard-prior solution instead.
 4. Every tier's specification prompt (`cft_lmbench/prompts.py`) is generated directly from the `TierSpec` table so the prompt and verifier can never drift out of sync.
 
@@ -61,13 +61,23 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 
 `cft_lmbench/extract.py` ships a built-in registry covering 7 reasoning formats (`<think>`, `<thought>`, `<reasoning>`, `<|begin_of_thought|>`, `<|think|>`, `[THINK]`, Harmony channels), prompt-prefilled implicit-open closing tags, and structured API `reasoning_content` + `finish_reason`. Unrecognized reasoning wrappers (e.g. `<scratchpad>`) are refused loudly with `unknown-reasoning-format`, and `probe_reasoning_format()` supports a 1-sample preflight check before running a full sweep so eval runners can ask the user for custom tag pairs rather than silently mis-parsing completions.
 
-## Initial 1,000-instance (`250 × 4 tiers`) results
+## Completed 1,000-instance (`250 × 4 tiers`) results
 
 | Model | Tier A (`canonical`) | Tier B (`opaque-names`) | Tier C (`opaque-tokens`) | Tier D (`permuted`) | Tier-D Failure Signature | Paired `A → D` McNemar |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`deepseek-reasoner`** | **99.2%** (248/250) | **96.8%** (242/250) | **98.0%** (245/250) | **96.0%** (240/250) | +65% reas. tokens vs B (`1,298` vs `786`) | −3.2 pp ($p = 0.0078$) |
 | **`qwen4-35b-a3b`** *(local)* | **90.4%** (226/250) | **87.6%** (219/250) | **88.0%** (220/250) | **81.2%** (203/250) | **37/47 (`78.7%`) `truncated-thinking` @ 8k** (`2,346` avg tok) | **−9.2 pp** ($p = 0.0011$) |
 | **`deepseek-chat`** | **89.6%** (224/250) | **79.6%** (199/250) | **76.4%** (191/250) | **57.2%** (143/250) | **44/107 (`41.1%`) pure `prior_leakage`** (`0` trunc) | **−32.4 pp** ($p < 10^{-20}$) |
+| **`qwen3-4b-base`** *(local)* | **67.6%** (169/250) | **64.4%** (161/250) | **56.8%** (142/250) | **44.8%** (112/250) | **25/250 (`10.0%`) pure `prior_leakage`** + **24/250 (`9.6%`) `truncated-thinking`** (`3,999` avg tok, +62% vs A) | **−22.8 pp** ($p < 10^{-9}$) |
+| **`qwen3-1.7b-base`** *(local)* | **19.6%** (49/250) | **17.2%** (43/250) | **7.2%** (18/250) | **3.2%** (8/250) | **32/250 (`12.8%`) pure `prior_leakage`** + **61/250 (`24.4%`) `truncated-thinking`** (`38` canon leaks on C) | **−16.4 pp** ($p < 10^{-7}$) |
+
+### Key patterns across all five models
+1. **Four-way mechanistic split on Tier D (the false-prior trap):**
+   - *Frontier reasoning (`deepseek-reasoner`, 16k):* avoids pure prior leakage (`0/250`) by paying a **+65% reasoning-token tax** on D vs B, losing only −3.2 pp (exclusively in `.cfta`).
+   - *Mid-size reasoning (`qwen4-35b-a3b`, 8k):* still avoids pure prior leakage (`0/250`), but prior-suppression doubles token usage (`1,297 → 2,346`) and triggers **`truncated-thinking` on 78.7% of its Tier-D failures**.
+   - *Frontier non-reasoning (`deepseek-chat`, 4k):* cannot inhibit pretraining priors in-flight — **44/107 failures (`41.1%`) are valid, untranslated Tier-A programs** (`0` truncations), dropping −32.4 pp.
+   - *Small reasoning (`qwen3-4b-base`, `qwen3-1.7b-base`, 8k):* suffer **both** direct prior leakage (`10.0%` and `12.8%` of all Tier-D tasks) **and** thinking-budget exhaustion (`9.6%` and `24.4%` truncated).
+2. **Sharp 1.7B → 4B phase transition on structural opacity (Tier C):** While `qwen3-4b-base` retains `56.8%` overall (`76.8%` `.cftl`, only `6` canonical-token leaks), `qwen3-1.7b-base` collapses to `7.2%` overall (`6.4%` `.cftl`, `38` canonical-token leaks; paired `B → C = −10.0 pp`, $p = 7.0 \times 10^{-5}$).
 
 *Regenerate all figures directly from `results/*/summary.json` with `python scripts/generate_figures.py`.*
 
@@ -82,7 +92,8 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 ## Status
 
 - **2026-12-15:** Initial repository scaffold, pinned `cft-fp256` authority loader, bijective 4-tier transform engine (`A`/`B`/`C`/`D`), multi-model reasoning-format registry + preflight probe, frozen **250-task × 4-tier (`1,000`-instance)** difficulty-stratified `benchmark_lmbench_v1` manifest, unified eval runner + paired McNemar/Wilson analyzer, dynamic figure generator (`scripts/generate_figures.py`), and completed 1,000-instance sweeps on `deepseek-chat` and `deepseek-reasoner`.
-- **In progress:** Local `qwen4-35b-a3b` 1,000-instance sweep (`192.168.0.165:8080/v1`), followed by specialized `cft-llm` LoRA adapters and open-weight scaling runs on rented GPU hardware.
+- **2026-12-16–17:** Completed full 1,000-instance local sweeps on `qwen4-35b-a3b`, `qwen3-4b-base`, and `qwen3-1.7b-base`; refreshed all four 5-model figures and verified all gates pass.
+- **Next:** Evaluate `cft-llm` post-trained LoRA adapters (`qwen3-1.7b` combined GRPO, `qwen3-4b` combined STaR) and additional open/frontier models to test whether domain fine-tuning transfers across opaque/permuted regimes or amplifies Tier-A prior lock-in.
 
 ## License
 

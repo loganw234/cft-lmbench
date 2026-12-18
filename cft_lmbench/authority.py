@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 
-# Pinned authority commit in sibling repository cft-fp256 (python/ byte-identical to cft-llm's 6196267e).
-CFT_FP256_COMMIT = "2cbd7dd13f358cb37aed93b56296b5e1129f332f"
+# Pinned authority commit in sibling repository cft-fp256 (python/ tree 8f9a480d byte-identical to cft-llm's 6196267e and 2cbd7dd1).
+CFT_FP256_COMMIT = "f4c4f7ab51cad419796cc07efe23581a0060da71"
 CFT_LANG_VERSION = (1, 4)
 
 # Heavy artifacts (venv, HF cache, eval runs) live on WSL ext4, not C:\.
