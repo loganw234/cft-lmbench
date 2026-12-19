@@ -335,7 +335,7 @@ step rk4, h = 1/8
         family="cftl-multiblock-mixed",
         difficulty="L3",
         prompt=(
-            "Write a CFTL program in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL program in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y): dx/dt = sine(y) - x / 4, dy/dt = cosine(x) - y / 4. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
@@ -360,7 +360,7 @@ step rk4, h = 1/16
         family="cftl-multiblock-mixed",
         difficulty="L3",
         prompt=(
-            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) > 0: next x = natural_exponential(-y / 4) + 1/2, next y = natural_logarithm(x + 2) + 1/4."
         ),
         reference_canonical="""\
@@ -384,7 +384,7 @@ step map
         family="cftl-multiblock-mixed",
         difficulty="L3",
         prompt=(
-            "Write a CFTL program in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL program in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with state x > 0: dx/dt = expm1_primitive(-x / 4) + log1p_primitive(x / 2) / 2. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
@@ -408,7 +408,7 @@ step rk4, h = 1/16
         family="cftl-multiblock-mixed",
         difficulty="L3",
         prompt=(
-            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) > 0: next x = integer_power(x / 2, 3) + 1/2, next y = integer_root(y + x, 3)."
         ),
         reference_canonical="""\
@@ -432,7 +432,7 @@ step map
         family="cftl-multiblock-mixed",
         difficulty="L3",
         prompt=(
-            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point (fp128) with round-toward-negative-infinity "
+            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-toward-negative-infinity "
             "with state x: next x = (sine(x) + 1/3) / 2."
         ),
         reference_canonical="""\
@@ -455,7 +455,7 @@ step map
         family="cftl-multiblock-mixed",
         difficulty="L3",
         prompt=(
-            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) in [-1, 1]: next x = arcsine(x / 3) + 1/8, next y = arccosine(y / 3) / 4."
         ),
         reference_canonical="""\
@@ -479,7 +479,7 @@ step map
         family="cftl-multiblock-mixed",
         difficulty="L3",
         prompt=(
-            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) > 0: next x = base2_exponential(-x / 3), next y = base2_logarithm(y + x + 1) / 2 + 1."
         ),
         reference_canonical="""\
@@ -504,7 +504,7 @@ step map
         family="cftl-multiblock-mixed",
         difficulty="L4",
         prompt=(
-            "Write a CFTL program in 256-bit IEEE 754 floating-point (fp256) with round-to-nearest-even "
+            "Write a CFTL program in 256-bit IEEE 754 floating-point with round-to-nearest-even "
             "for the damped nonlinear pendulum with states (theta, omega), parameters g = 3, b = 1/4: "
             "dtheta/dt = omega, domega/dt = -(g * sine(theta)) - b * omega. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
@@ -531,7 +531,7 @@ step rk4, h = 1/16
         family="cftl-multiblock-mixed",
         difficulty="L4",
         prompt=(
-            "Write a CFTL discrete map in 256-bit IEEE 754 floating-point (fp256) with round-to-nearest-even "
+            "Write a CFTL discrete map in 256-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) > 0: "
             "let e = expm1_primitive(x / 8), let l = log1p_primitive(y / 4); "
             "next x = (e + l) / 2 + 1/4, next y = natural_logarithm(2 + e) / 2 + 1/8."
@@ -564,7 +564,7 @@ step map
         family="cftl-multiblock-mixed",
         difficulty="L4",
         prompt=(
-            "Write a CFTL program in 256-bit IEEE 754 floating-point (fp256) with round-to-nearest-even "
+            "Write a CFTL program in 256-bit IEEE 754 floating-point with round-to-nearest-even "
             "for a 3D Rossler system with states (x, y, z) and parameters a = 1/5, b = 1/5, c = 5: "
             "dx/dt = -(y + z), dy/dt = fused-multiply-add(a, y, x), dz/dt = fused-multiply-add(z, x - c, b). "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/32."
@@ -595,7 +595,7 @@ step rk4, h = 1/32
         family="cftl-multiblock-mixed",
         difficulty="L4",
         prompt=(
-            "Write a CFTL discrete map in 256-bit IEEE 754 floating-point (fp256) with round-to-nearest-even "
+            "Write a CFTL discrete map in 256-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y): "
             "let lo = minimum(x, y), let hi = maximum(x, y); "
             "next x = select(x < y, sine(lo) + 1/2, cosine(hi) + 1/4), "
@@ -629,7 +629,7 @@ step map
         family="cftl-multiblock-mixed",
         difficulty="L4",
         prompt=(
-            "Write a CFTL program in 256-bit IEEE 754 floating-point (fp256) with round-to-nearest-even "
+            "Write a CFTL program in 256-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) > 0: "
             "dx/dt = integer_root(y + 1, 3) - x / 2, "
             "dy/dt = 1 - integer_power(x / 2, 2) - y / 4. "

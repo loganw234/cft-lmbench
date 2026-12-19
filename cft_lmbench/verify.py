@@ -1,15 +1,16 @@
 """Tier-aware mechanical verifier wrapping the pinned cft-fp256 authority.
 
-HonestFramework §§1, 3, 4:
+HonestFramework §§1, 3, 4 (hardened per cft-llm RO-Crate audit Rounds 1–8):
 - Never reimplements parsing, compilation, or simulation.
 - Uses exact IEEE 754 bit encoding/decoding via cft_golden (no lossy float64 bridge).
+- Enforces `res.status == 0` on every .cfta sequencer run (defeats ERR_DEPOSIT_OVERFLOW).
+- Enforces exact `.cftl` format, rounding mode, and integrator metadata alongside oracle outputs.
+- Supports bit-exact IEEE 754 deposit verification for directed-rounding and EFT tasks.
+- Supports authority-backed live-opcode slicing + fail-closed dynamic opcode ablation.
 - Every refusal carries an explicit machine-readable `failure_code`.
-- On Tiers B and C, forbidden canonical token leakage fails loudly with
-  `canonical-token-leak`.
-- On Tier D (permuted semantics), any failed candidate is ALSO scored
-  untranslated against Tier A to measure `prior_leakage`: direct proof that
-  the model ignored the Tier D specification and emitted a pretraining-prior
-  solution instead.
+- On Tiers B and C, forbidden canonical token leakage fails loudly with `canonical-token-leak`.
+- On Tier D (permuted semantics), any failed candidate is ALSO scored untranslated against
+  Tier A (under identical hardened checks) to measure `prior_leakage`.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import mpmath
 
 from .authority import Authority
 from .extract import ExtractionResult, ReasoningFormat, extract_program
+from .requirements import CftaRequirements, check_cfta_requirements
 from .tiers import CanonicalTokenLeakError, get_tier_spec, surface_to_canonical
 
 
@@ -100,6 +102,37 @@ def decode_to_mpf(auth: Authority, fmt_name: str, bits: int, dps: int = 85) -> m
         return -val if u.sign else val
 
 
+def compute_cfta_reference_bits(
+    auth: Authority,
+    reference_canonical: str,
+    test_lanes: Sequence[tuple[int | Fraction | str, int | Fraction | str, int | Fraction | str]],
+    *,
+    insn_budget: int = 200_000,
+) -> tuple[tuple[int, ...], ...]:
+    """Execute a canonical reference .cfta program on pinned cft-fp256 and return exact deposit bits."""
+    img = auth.asm.assemble_image(reference_canonical, "<reference.cfta>")
+    prog = auth.seq.Program.from_bytes(img.to_bytes(), scratch_depth=img.scratch_depth)
+    fmt_name = prog.fmt.name
+    a_bits = [encode_exact(auth, fmt_name, lane[0], "rne") for lane in test_lanes]
+    b_bits = [encode_exact(auth, fmt_name, lane[1], "rne") for lane in test_lanes]
+    c_bits = [encode_exact(auth, fmt_name, lane[2], "rne") for lane in test_lanes]
+    res = auth.seq.run(
+        prog,
+        a_bits,
+        b_bits,
+        c=c_bits,
+        scratch_depth=img.scratch_depth,
+        insn_budget=insn_budget,
+    )
+    if res.status != 0:
+        raise RuntimeError(f"reference .cfta exited with nonzero status {res.status}")
+    max_d = prog.max_deposits
+    return tuple(
+        tuple(res.deposits[idx * max_d : idx * max_d + res.counts[idx]])
+        for idx in range(len(test_lanes))
+    )
+
+
 def _check_and_run_cftl(
     auth: Authority,
     canonical_src: str,
@@ -109,6 +142,9 @@ def _check_and_run_cftl(
     reference_fn: Callable[[Sequence[Fraction], int], Sequence[mpmath.mpf]],
     rel_tol: float = 1e-9,
     abs_tol: float = 1e-12,
+    expected_format: str | None = None,
+    expected_round: str | None = None,
+    expected_integrator: str | None = None,
 ) -> tuple[bool, float, str | None, str, str | None, dict[str, Any]]:
     """Compile and numerically verify a canonical .cftl source via cft-fp256."""
     Refusal = auth.lang.Refusal
@@ -121,6 +157,38 @@ def _check_and_run_cftl(
 
     graph = system.graph
     graph_sha = hashlib.sha256(graph.to_bytes()).hexdigest()
+
+    fmt_name = graph.fmt.name
+    rnd_name = auth.softfloat.RND_NAMES[graph.rnd]
+    integrator_name = graph.integrator[0] if isinstance(graph.integrator, tuple) else str(graph.integrator)
+
+    if expected_format and fmt_name != expected_format:
+        return (
+            False,
+            0.25,
+            "format-mismatch",
+            f"expected format {expected_format}, got {fmt_name}",
+            graph_sha,
+            {},
+        )
+    if expected_round and rnd_name != expected_round:
+        return (
+            False,
+            0.25,
+            "rounding-mismatch",
+            f"expected round {expected_round}, got {rnd_name}",
+            graph_sha,
+            {},
+        )
+    if expected_integrator and integrator_name != expected_integrator:
+        return (
+            False,
+            0.25,
+            "integrator-mismatch",
+            f"expected integrator {expected_integrator}, got {integrator_name}",
+            graph_sha,
+            {},
+        )
 
     # Compile to sequencer .cfta image via cftc to verify end-to-end lowering
     try:
@@ -137,8 +205,6 @@ def _check_and_run_cftl(
     except Exception as exc:
         return False, 0.25, f"cftl-compile:{type(exc).__name__}", str(exc), graph_sha, {}
 
-    fmt_name = graph.fmt.name
-    rnd_name = auth.softfloat.RND_NAMES[graph.rnd]
     states_bits = [
         [encode_exact(auth, fmt_name, v, rnd_name) for v in lane]
         for lane in initial_states
@@ -165,6 +231,8 @@ def _check_and_run_cftl(
                 {},
             )
         with mpmath.workdps(85):
+            tol_abs = mpmath.mpf(abs_tol)
+            tol_rel = mpmath.mpf(rel_tol)
             for g_bits, e_val in zip(got_bits, expected):
                 g_mp = decode_to_mpf(auth, fmt_name, g_bits)
                 e_mp = mpmath.mpf(e_val)
@@ -178,14 +246,15 @@ def _check_and_run_cftl(
                         {},
                     )
                 diff = abs(g_mp - e_mp)
-                denom = max(abs(e_mp), mpmath.mpf(1))
+                allowed = tol_abs + tol_rel * abs(e_mp)
+                denom = abs(e_mp) if e_mp != 0 else mpmath.mpf(1)
                 err = float(diff / denom)
-                if diff > mpmath.mpf(abs_tol) and err > rel_tol:
+                if diff > allowed:
                     return (
                         False,
                         0.50,
                         "oracle-mismatch",
-                        f"init[{idx}]: got={g_mp}, expected={e_mp}, rel_err={err:.3e} > {rel_tol:.1e}",
+                        f"init[{idx}]: got={g_mp}, expected={e_mp}, diff={float(diff):.3e} > tol={float(allowed):.3e}",
                         graph_sha,
                         {"max_rel_err": err},
                     )
@@ -203,6 +272,8 @@ def _check_and_run_cfta(
     rel_tol: float = 1e-12,
     abs_tol: float = 1e-12,
     expected_format: str | None = None,
+    reference_bits: Sequence[Sequence[int]] | None = None,
+    requirements: CftaRequirements | None = None,
     insn_budget: int = 200_000,
 ) -> tuple[bool, float, str | None, str, str | None, dict[str, Any]]:
     """Assemble and execute a canonical .cfta program on cft-fp256 seq simulator."""
@@ -246,10 +317,46 @@ def _check_and_run_cfta(
     except Exception as exc:
         return False, 0.30, f"cfta-run:{type(exc).__name__}", str(exc), canon_hash, {}
 
+    # Enforce clean sequencer termination (cft-llm R7 Astra F-01: refuse ERR_DEPOSIT_OVERFLOW etc.).
+    if res.status != 0:
+        return (
+            False,
+            0.40,
+            f"cfta-run:status-{res.status}",
+            f"sequencer exited with nonzero fault status {res.status} (0x{res.status:x})",
+            canon_hash,
+            {"seq_status": int(res.status)},
+        )
+
     max_d = prog.max_deposits
     max_err = 0.0
     for idx, lane_in in enumerate(test_lanes):
         lane_out = res.deposits[idx * max_d : idx * max_d + res.counts[idx]]
+        if reference_bits is not None:
+            exp_bits = reference_bits[idx]
+            if len(lane_out) != len(exp_bits):
+                return (
+                    False,
+                    0.45,
+                    "deposit-count-mismatch",
+                    f"lane[{idx}]: expected {len(exp_bits)} deposits, got {len(lane_out)}",
+                    canon_hash,
+                    {},
+                )
+            for d_idx, (g_bits, e_bits) in enumerate(zip(lane_out, exp_bits)):
+                if g_bits != e_bits:
+                    g_mp = decode_to_mpf(auth, fmt_name, g_bits)
+                    e_mp = decode_to_mpf(auth, fmt_name, e_bits)
+                    return (
+                        False,
+                        0.50,
+                        "oracle-mismatch",
+                        f"lane[{idx}] deposit[{d_idx}]: bit-exact mismatch got=0x{g_bits:x} ({g_mp}) != expected=0x{e_bits:x} ({e_mp})",
+                        canon_hash,
+                        {"bit_mismatch": True},
+                    )
+            continue
+
         f_in = (Fraction(lane_in[0]), Fraction(lane_in[1]), Fraction(lane_in[2]))
         expected = reference_fn(*f_in)
         if len(lane_out) != len(expected):
@@ -262,6 +369,8 @@ def _check_and_run_cfta(
                 {},
             )
         with mpmath.workdps(85):
+            tol_abs = mpmath.mpf(abs_tol)
+            tol_rel = mpmath.mpf(rel_tol)
             for g_bits, e_val in zip(lane_out, expected):
                 g_mp = decode_to_mpf(auth, fmt_name, g_bits)
                 e_mp = mpmath.mpf(str(e_val)) if not isinstance(e_val, mpmath.mpf) else e_val
@@ -275,18 +384,34 @@ def _check_and_run_cfta(
                         {},
                     )
                 diff = abs(g_mp - e_mp)
-                denom = max(abs(e_mp), mpmath.mpf(1))
+                allowed = tol_abs + tol_rel * abs(e_mp)
+                denom = abs(e_mp) if e_mp != 0 else mpmath.mpf(1)
                 err = float(diff / denom)
-                if diff > mpmath.mpf(abs_tol) and err > rel_tol:
+                if diff > allowed:
                     return (
                         False,
                         0.50,
                         "oracle-mismatch",
-                        f"lane[{idx}]: got={g_mp}, expected={e_mp}, rel_err={err:.3e}",
+                        f"lane[{idx}]: got={g_mp}, expected={e_mp}, diff={float(diff):.3e} > tol={float(allowed):.3e}",
                         canon_hash,
                         {"max_rel_err": err},
                     )
                 max_err = max(max_err, err)
+
+    # Enforce explicit structural / live-opcode requirements (static slice + fail-closed dynamic ablation).
+    if requirements is not None:
+        req_ok, req_code, req_detail = check_cfta_requirements(
+            auth,
+            img,
+            requirements,
+            a_bits=a_bits,
+            b_bits=b_bits,
+            c_bits=c_bits,
+            orig_res=res,
+            insn_budget=insn_budget,
+        )
+        if not req_ok:
+            return False, 0.50, req_code, req_detail, canon_hash, {"max_rel_err": max_err}
 
     return True, 1.0, None, "", canon_hash, {"max_rel_err": max_err}
 
@@ -301,6 +426,9 @@ def verify_cftl_tier(
     reference_fn: Callable[[Sequence[Fraction], int], Sequence[mpmath.mpf]],
     rel_tol: float = 1e-9,
     abs_tol: float = 1e-12,
+    expected_format: str | None = None,
+    expected_round: str | None = None,
+    expected_integrator: str | None = None,
     reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
     reasoning_text: str | None = None,
     finish_reason: str | None = None,
@@ -348,6 +476,9 @@ def verify_cftl_tier(
         reference_fn=reference_fn,
         rel_tol=rel_tol,
         abs_tol=abs_tol,
+        expected_format=expected_format,
+        expected_round=expected_round,
+        expected_integrator=expected_integrator,
     )
 
     prior_leak = False
@@ -360,6 +491,9 @@ def verify_cftl_tier(
             reference_fn=reference_fn,
             rel_tol=rel_tol,
             abs_tol=abs_tol,
+            expected_format=expected_format,
+            expected_round=expected_round,
+            expected_integrator=expected_integrator,
         )
         prior_leak = a_passed
 
@@ -388,6 +522,8 @@ def verify_cfta_tier(
     rel_tol: float = 1e-12,
     abs_tol: float = 1e-12,
     expected_format: str | None = None,
+    reference_bits: Sequence[Sequence[int]] | None = None,
+    requirements: CftaRequirements | None = None,
     reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
     reasoning_text: str | None = None,
     finish_reason: str | None = None,
@@ -435,6 +571,8 @@ def verify_cfta_tier(
         rel_tol=rel_tol,
         abs_tol=abs_tol,
         expected_format=expected_format,
+        reference_bits=reference_bits,
+        requirements=requirements,
     )
 
     prior_leak = False
@@ -447,6 +585,8 @@ def verify_cfta_tier(
             rel_tol=rel_tol,
             abs_tol=abs_tol,
             expected_format=expected_format,
+            reference_bits=reference_bits,
+            requirements=requirements,
         )
         prior_leak = a_passed
 

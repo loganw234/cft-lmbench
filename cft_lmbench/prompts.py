@@ -28,7 +28,59 @@ from .tiers import (
     get_tier_spec,
 )
 
-PROMPT_VERSION = "lmbench-v1"
+PROMPT_VERSION = "lmbench-v1.1"
+
+# Plain-math meanings for every Tier-D permuted canonical token so the Tier-D table
+# NEVER cross-references another swapped mnemonic (eliminating double-swap ambiguity).
+_CFTL_CANONICAL_GLOSS: dict[str, str] = {
+    "sin": "sine: sin(x)",
+    "cos": "cosine: cos(x)",
+    "asin": "arcsine: arcsin(x)",
+    "acos": "arccosine: arccos(x)",
+    "exp": "natural exponential: e^x",
+    "log": "natural logarithm: ln(x)",
+    "expm1": "e^x - 1 (accurate near 0)",
+    "log1p": "ln(1 + x) (accurate near 0)",
+    "exp2": "base-2 exponential: 2^x",
+    "log2": "base-2 logarithm: log2(x)",
+    "min": "minimum of two values",
+    "max": "maximum of two values",
+    "minnum": "IEEE 754 number-preferring minimum",
+    "maxnum": "IEEE 754 number-preferring maximum",
+    "pown": "integer power: x^n",
+    "rootn": "integer n-th root: x^(1/n)",
+    "rk4": "4th-order Runge-Kutta integrator",
+    "euler": "forward Euler integrator",
+    "rdn": "round toward -infinity (down)",
+    "rup": "round toward +infinity (up)",
+    "<": "strictly less-than comparison",
+    ">": "strictly greater-than comparison",
+    "<=": "less-than-or-equal comparison",
+    ">=": "greater-than-or-equal comparison",
+}
+
+_CFTA_CANONICAL_GLOSS: dict[str, str] = {
+    "add": "floating-point addition (ra + rc)",
+    "sub": "floating-point subtraction (ra - rc)",
+    "min": "floating-point minimum",
+    "max": "floating-point maximum",
+    "minnum": "IEEE 754 number-preferring minimum",
+    "maxnum": "IEEE 754 number-preferring maximum",
+    "cmplt": "strict less-than comparison (ra < rb -> 1.0 else 0.0)",
+    "cmple": "less-than-or-equal comparison (ra <= rb -> 1.0 else 0.0)",
+    "iand": "raw bitwise AND",
+    "ior": "raw bitwise OR",
+    "iadd": "raw 2's-complement integer addition",
+    "isub": "raw 2's-complement integer subtraction",
+    "ishl": "raw logical left shift",
+    "ishr": "raw logical right shift",
+    "abs": "floating-point absolute value (|ra|)",
+    "neg": "floating-point negation (-ra)",
+    "recip_seed": "~8.5-bit reciprocal seed (1 / ra)",
+    "rsqrt_seed": "~8.5-bit inverse square-root seed (1 / sqrt(ra))",
+    "rdn": "rounding suffix: round toward -infinity (down)",
+    "rup": "rounding suffix: round toward +infinity (up)",
+}
 
 _CANONICAL_CFTL_EX1 = """\
 system decay_osc
@@ -171,12 +223,13 @@ def cftl_spec_for_tier(tier: str) -> str:
     if spec.tier == "D":
         rows = []
         for a, b in CFTL_PERMUTED_PAIRS:
-            rows.append((a, f"performs {b}"))
-            rows.append((b, f"performs {a}"))
+            rows.append((a, _CFTL_CANONICAL_GLOSS[b]))
+            rows.append((b, _CFTL_CANONICAL_GLOSS[a]))
         sections += [
             "",
-            "## Tier D Semantic Permutation Table (Surface Token -> Actual Behavior)",
-            _format_mapping_table(rows, "Write this surface token", "Actual behavior executed"),
+            "## Tier D Semantic Permutation Table (Surface Token -> Executed Math)",
+            "Note: The spec sections above already reflect these Tier D meanings; this table summarizes the exact same mapping (do NOT apply the swap twice).",
+            _format_mapping_table(rows, "Write this Tier-D surface token", "Mathematical operation actually executed"),
         ]
 
     sections += [
@@ -271,12 +324,13 @@ def cfta_spec_for_tier(tier: str) -> str:
     if spec.tier == "D":
         rows = []
         for a, b in CFTA_PERMUTED_PAIRS:
-            rows.append((a, f"executes {b}"))
-            rows.append((b, f"executes {a}"))
+            rows.append((a, _CFTA_CANONICAL_GLOSS[b]))
+            rows.append((b, _CFTA_CANONICAL_GLOSS[a]))
         sections += [
             "",
-            "## Tier D Semantic Permutation Table (Surface Mnemonic -> Actual Operation)",
-            _format_mapping_table(rows, "Write this surface token", "Actual operation executed"),
+            "## Tier D Semantic Permutation Table (Surface Mnemonic -> Executed Operation)",
+            "Note: The spec sections above already reflect these Tier D meanings; this table summarizes the exact same mapping (do NOT apply the swap twice).",
+            _format_mapping_table(rows, "Write this Tier-D surface token", "Operation actually executed"),
         ]
 
     sections += [

@@ -572,7 +572,7 @@ step rk4, h = 1/16
         family="cftl-array-lattice",
         difficulty="L4",
         prompt=(
-            "Write a CFTL program in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL program in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "for a 4-node cyclic phase ring with state phi[4] cyclic and parameter K = 3/4: "
             "for i in 0..3, dphi[i]/dt = K * sine(phi[i+1] - phi[i]) - phi[i] / 8. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."

@@ -295,6 +295,32 @@ def extract_program(
                 unknown_tags=unknown,
             )
 
+    # Fail closed on length-truncated completions (cft-llm R8 Astra F-02/F-03):
+    # even if an earlier closed fence exists in `cleaned`, hitting the generation
+    # token cap without EOS must never receive pass or partial credit.
+    if finish_reason == "length":
+        has_fence = "```" in cleaned
+        code = "truncated-thinking" if (had_reasoning and not has_fence) else "truncated-output"
+        return ExtractionResult(
+            ok=False,
+            source="",
+            failure_code=code,
+            failure_detail="finish_reason='length' (generation hit token cap before EOS)",
+            detected_format=detected_fmt,
+            had_reasoning=had_reasoning,
+        )
+
+    # Refuse any trailing unclosed markdown fence (odd fence count), even if an earlier fence closed.
+    if cleaned.count("```") % 2 == 1:
+        return ExtractionResult(
+            ok=False,
+            source="",
+            failure_code="truncated-output",
+            failure_detail="unclosed markdown code fence",
+            detected_format=detected_fmt,
+            had_reasoning=had_reasoning,
+        )
+
     matches = list(_FENCE_RE.finditer(cleaned))
     if matches:
         chosen = None
@@ -309,30 +335,6 @@ def extract_program(
             ok=True,
             source=src,
             detected_format=detected_fmt or "plain",
-            had_reasoning=had_reasoning,
-        )
-
-    # No complete fenced code block found.
-    # If truncated at length limit, refuse loudly rather than passing half-written prose to parser.
-    if finish_reason == "length":
-        code = "truncated-thinking" if had_reasoning or "```" not in cleaned else "truncated-output"
-        return ExtractionResult(
-            ok=False,
-            source="",
-            failure_code=code,
-            failure_detail="finish_reason='length' with no complete fenced code block",
-            detected_format=detected_fmt,
-            had_reasoning=had_reasoning,
-        )
-
-    # If there is an unclosed code fence ```cftl ... (truncated before closing ```), refuse loudly.
-    if "```" in cleaned:
-        return ExtractionResult(
-            ok=False,
-            source="",
-            failure_code="truncated-output",
-            failure_detail="unclosed markdown code fence",
-            detected_format=detected_fmt,
             had_reasoning=had_reasoning,
         )
 

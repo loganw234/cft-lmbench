@@ -17,6 +17,7 @@ dist/
 # Run logs & transient verification outputs
 verify/runs/
 runs/
+unsloth_compiled_cache/
 *.log
 
 # Heavy artifacts (stored under WSL /root/cft-lmbench-work, never committed)

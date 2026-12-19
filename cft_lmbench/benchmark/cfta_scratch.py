@@ -46,7 +46,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         family="cfta-scratch-memory",
         difficulty="L1",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program using named scratch slots (.slot) to store r0 and r1, "
+            "Write a 64-bit IEEE 754 CFTA program using named scratch slot directives to store r0 and r1, "
             "load them back, compute max(r0, r1), and deposit 1 result."
         ),
         reference_canonical=".format fp64\n.deposits 1\n.slot S0 = 0\n.slot S1 = 1\nstl r0, S0\nstl r1, S1\nldl r3, S0\nldl r4, S1\nmax r5, r3, r4\ndeposit r5\nhalt\n",
@@ -97,7 +97,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         difficulty="L2",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that stores r0 into indexed scratch slots 0..3 using a 4-iteration loop "
-            "(stx with +1 post-step), resets the index to 0, reads slots 0..3 back in a second 4-iteration loop while summing them, "
+            "(indexed scratch store with +1 post-step), resets the index to 0, reads slots 0..3 back in a second 4-iteration loop while summing them, "
             "and deposits 1 result."
         ),
         reference_canonical="""\
@@ -158,7 +158,7 @@ halt
         difficulty="L2",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that stores r0, r1, r2 into scratch slots 0, 1, 2, "
-            "then sums slots 0..2 using an indexed loop (ldx with +1 post-step) and deposits 1 result."
+            "then sums slots 0..2 using an indexed loop (indexed scratch load with +1 post-step) and deposits 1 result."
         ),
         reference_canonical="""\
 .format   fp64
@@ -293,7 +293,7 @@ halt
         difficulty="L3",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that stores r0+1, r1+1, r2+1 into slots 0, 1, 2, "
-            "then reads them in reverse order (slot 2, slot 1, slot 0) using indexed ldx with -1 post-step and deposits all 3."
+            "then reads them in reverse order (slot 2, slot 1, slot 0) using an indexed scratch load with -1 post-step and deposits all 3."
         ),
         reference_canonical="""\
 .format   fp64
@@ -683,8 +683,8 @@ halt
         family="cfta-scratch-memory",
         difficulty="L4",
         prompt=(
-            "Write a 128-bit IEEE 754 (fp128) CFTA program that stores (r0, r1, r2) into slots 0..2, "
-            "performs an in-place pass updating slot[k] <- slot[k] + r0 for k=0..2 via indexed stx/ldx, "
+            "Write a 128-bit IEEE 754 CFTA program that stores (r0, r1, r2) into slots 0..2, "
+            "performs an in-place pass updating slot[k] <- slot[k] + r0 for k=0..2 via indexed scratch loads and stores, "
             "then reads slots 0..2 back and deposits all 3 updated values (3 deposits)."
         ),
         reference_canonical="""\

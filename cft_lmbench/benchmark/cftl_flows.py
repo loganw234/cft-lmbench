@@ -563,7 +563,7 @@ step rk4, h = 1/16
         family="cftl-flow-rk4",
         difficulty="L4",
         prompt=(
-            "Write a CFTL program in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL program in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "for perturbed 2D Kepler motion with states (x, y, vx, vy) and parameter eps = 1/20: "
             "let r2 = x * x + y * y, let r = square_root(r2), let coeff = -(1 / (r2 * r) + eps / (r2 * r2)); "
             "dx/dt = vx, dy/dt = vy, dvx/dt = x * coeff, dvy/dt = y * coeff. "

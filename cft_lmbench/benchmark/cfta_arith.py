@@ -234,6 +234,7 @@ halt
         expected_format="fp32",
         rel_tol=1e-5,
         abs_tol=1e-6,
+        exact_bit_match=True,
     ))
 
     T.append(CftaTaskSpec(
@@ -320,6 +321,7 @@ halt
         reference_fn=lambda a, b, c: [a + b, a + b, a - b, a - b],
         rel_tol=1e-12,
         abs_tol=1e-12,
+        exact_bit_match=True,
     ))
 
     T.append(CftaTaskSpec(
@@ -343,10 +345,11 @@ deposit   r3
 deposit   r8
 halt
 """,
-        test_lanes=((Fraction(1), Fraction(1, 1 << 53), Fraction(0)), (Fraction(3), Fraction(5), Fraction(0))),
-        reference_fn=lambda a, b, c: [a + b, Fraction(0)],
-        rel_tol=1e-12,
-        abs_tol=1e-12,
+        test_lanes=((Fraction(1), Fraction(1, 1 << 53), Fraction(0)), (Fraction(1_000_000), Fraction(1, 3), Fraction(0))),
+        reference_fn=lambda a, b, c: [a + b, (a + b) - Fraction(float(a) + float(b))],
+        rel_tol=0.0,
+        abs_tol=0.0,
+        exact_bit_match=True,
     ))
 
     T.append(CftaTaskSpec(
@@ -354,7 +357,7 @@ halt
         family="cfta-arith-minmax",
         difficulty="L4",
         prompt=(
-            "Write a 128-bit IEEE 754 (fp128) CFTA program that deposits 2 values per lane: "
+            "Write a 128-bit IEEE 754 CFTA program that deposits 2 values per lane: "
             "(r0 + r1)^2 - (r1 - r2)^2, and max(|r0|, |r1|) - min(|r0|, |r2|)."
         ),
         reference_canonical="""\
@@ -387,7 +390,7 @@ halt
         family="cfta-arith-minmax",
         difficulty="L4",
         prompt=(
-            "Write a 256-bit IEEE 754 (fp256) CFTA program that deposits 3 values per lane: "
+            "Write a 256-bit IEEE 754 CFTA program that deposits 3 values per lane: "
             "r0 + r1 + r2, (r0 - r1) - r2, and |r0| + |r1| + |r2|."
         ),
         reference_canonical="""\

@@ -32,16 +32,28 @@ def wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, floa
 
 
 def exact_mcnemar_p(n10: int, n01: int) -> float:
-    """Exact two-sided paired McNemar p-value via symmetric Binomial(n10+n01, 0.5)."""
+    """Exact two-sided paired McNemar p-value via symmetric Binomial(n10+n01, 0.5).
+
+    Uses log-space summation so large paired counts (n > 1074, e.g. pass@5 sweeps)
+    neither overflow float conversion nor underflow `0.5 ** n` to a false 0.0.
+    """
     n = n10 + n01
     if n == 0:
         return 1.0
     k = min(n10, n01)
-    # Exact tail sum: 2 * sum_{i=0..k} C(n, i) * 0.5^n
-    # Compute in log-space or exact integer comb to avoid overflow for large n.
-    tail = sum(math.comb(n, i) for i in range(k + 1))
-    p = min(1.0, 2.0 * tail * (0.5 ** n))
-    return float(p)
+    if n <= 1000:
+        tail = sum(math.comb(n, i) for i in range(k + 1))
+        return float(min(1.0, math.ldexp(tail, 1 - n)))
+    # Log-sum-exp for arbitrarily large n (zero overflow/underflow)
+    log2 = math.log(2.0)
+    lg_n1 = math.lgamma(n + 1)
+    log_terms = [
+        lg_n1 - math.lgamma(i + 1) - math.lgamma(n - i + 1) - (n - 1) * log2
+        for i in range(k + 1)
+    ]
+    m = max(log_terms)
+    total = math.exp(m) * sum(math.exp(lt - m) for lt in log_terms)
+    return float(min(1.0, total))
 
 
 def _group_stats(recs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -159,7 +171,7 @@ def summarize_records(
                 "only_second_pass": n01,
                 "both_fail": n00,
                 "delta_pp_second_minus_first": round(delta_pp, 3),
-                "mcnemar_exact_p": round(exact_mcnemar_p(n10, n01), 6),
+                "mcnemar_exact_p": exact_mcnemar_p(n10, n01),
             }
 
     return {
@@ -236,9 +248,11 @@ def format_markdown_report(summary: dict[str, Any]) -> str:
             "| :--- | ---: | ---: | ---: | ---: | ---: |",
         ]
         for pair, pinfo in summary["paired_mcnemar"].items():
+            pval = float(pinfo["mcnemar_exact_p"])
+            p_str = f"{pval:.2e}" if (0.0 < pval < 1e-4) else f"{pval:.4g}"
             lines.append(
                 f"| `{pair}` | {pinfo['n_paired']} | {pinfo['delta_pp_second_minus_first']:+.1f} pp | "
-                f"{pinfo['only_first_pass']} | {pinfo['only_second_pass']} | {pinfo['mcnemar_exact_p']:.4g} |"
+                f"{pinfo['only_first_pass']} | {pinfo['only_second_pass']} | {p_str} |"
             )
 
     return "\n".join(lines) + "\n"

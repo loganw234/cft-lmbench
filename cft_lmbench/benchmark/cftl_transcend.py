@@ -500,7 +500,7 @@ step map
         family="cftl-transcend-map",
         difficulty="L4",
         prompt=(
-            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) > 0: "
             "let e = expm1_primitive(x / 16), let l = log1p_primitive(y / 8); "
             "next x = (e + l) / 2 + 1/8, next y = natural_logarithm(2 + e) / 2."

@@ -16,7 +16,7 @@
 Every tier is defined as a **strict, invertible token-level bijection** $T_k: \text{Canonical} \leftrightarrow \text{Surface}_k$ (`cft_lmbench/tiers.py`). `cft-lmbench` never reimplements a parser, compiler, or simulator:
 
 1. Model output in Tier $k$ is validated for surface compliance — in Tiers B and C, writing forbidden canonical tokens (e.g. `sin`, `add`) is refused with code `canonical-token-leak`.
-2. Surface code is mapped back to canonical `.cftl` / `.cfta` via $T_k^{-1}$ and compiled, executed, and numerically verified by the pinned [`cft-fp256`](https://github.com/loganw234/cft-fp256) authority (`commit f4c4f7ab51cad419796cc07efe23581a0060da71`, language `v1.4`).
+2. Surface code is mapped back to canonical `.cftl` / `.cfta` via $T_k^{-1}$ and compiled, executed, and numerically verified by the pinned [`cft-fp256`](https://github.com/loganw234/cft-fp256) authority (`commit cc7b5c620af6967309e54cc6b78a1221d272ec1c`, `python/` tree `8f9a480d`, language `v1.4`) under full tree/blob/index/bytecode/module-shadowing integrity checks (`cft_lmbench/authority.py`).
 3. On **Tier D**, any failed candidate is also evaluated *untranslated* against the Tier A oracle to measure **`prior_leakage`** — direct mechanical evidence that the model ignored the permuted specification and emitted a standard-prior solution instead.
 4. Every tier's specification prompt (`cft_lmbench/prompts.py`) is generated directly from the `TierSpec` table so the prompt and verifier can never drift out of sync.
 
@@ -34,7 +34,7 @@ List available verification stages:
 wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/verify/run.sh --list
 ```
 
-## Benchmark suite (`benchmark_lmbench_v1`)
+## Benchmark suite (`benchmark_lmbench_v1`, revision `lmbench-v1.1`)
 
 `benchmark_lmbench_v1` freezes **250 paired base tasks × 4 tiers = 1,000 paired instances** (125 `.cftl` + 125 `.cfta`) across ten balanced families (25 tasks each) and four explicit difficulty strata (`L1`: 60, `L2`: 70, `L3`: 70, `L4`: 50), tightening single-seed 95% Wilson CIs to ±6.2 pp (vs ±10.3 pp at $N=90$ in `cft-llm`):
 
@@ -56,12 +56,13 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 - Fails Tiers B and C with `canonical-token-leak` when submitted untranslated.
 - Fails Tier D with `prior_leakage=True` when submitted untranslated (zero self-dual or no-op tasks).
 - Has 0% canonical-hash overlap with held-out `cft-fp256/programs/` (0/114) and 0 duplicate hashes within the suite.
+- Enforces `lmbench-v1.1` audit hardening (ported from `cft-llm` RO-Crate audit Rounds 1–8): `res.status == 0` on `.cfta`, exact `.cftl` `format`/`round`/`integrator` metadata, bit-exact IEEE-754 deposits on directed-rounding and TwoSum EFT tasks, high-dynamic-range cancellation testing on Kahan `augadd`/`augerr`, post-fence `finish_reason="length"` refusal, unambiguous Tier-D glosses with zero leaked technical canonical tokens across all 250 user prompts, and prompt-aligned backward live-opcode slicing + fail-closed dynamic opcode ablation (`cft_lmbench/requirements.py`).
 
 ## Multi-model reasoning-trace hygiene
 
 `cft_lmbench/extract.py` ships a built-in registry covering 7 reasoning formats (`<think>`, `<thought>`, `<reasoning>`, `<|begin_of_thought|>`, `<|think|>`, `[THINK]`, Harmony channels), prompt-prefilled implicit-open closing tags, and structured API `reasoning_content` + `finish_reason`. Unrecognized reasoning wrappers (e.g. `<scratchpad>`) are refused loudly with `unknown-reasoning-format`, and `probe_reasoning_format()` supports a 1-sample preflight check before running a full sweep so eval runners can ask the user for custom tag pairs rather than silently mis-parsing completions.
 
-## Completed 1,000-instance (`250 × 4 tiers`) results
+## Completed 1,000-instance (`250 × 4 tiers`) results — `lmbench-v1` (archived baseline)
 
 | Model | Tier A (`canonical`) | Tier B (`opaque-names`) | Tier C (`opaque-tokens`) | Tier D (`permuted`) | Tier-D Failure Signature | Paired `A → D` McNemar |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -70,6 +71,21 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 | **`deepseek-chat`** | **89.6%** (224/250) | **79.6%** (199/250) | **76.4%** (191/250) | **57.2%** (143/250) | **44/107 (`41.1%`) pure `prior_leakage`** (`0` trunc) | **−32.4 pp** ($p < 10^{-20}$) |
 | **`qwen3-4b-base`** *(local)* | **67.6%** (169/250) | **64.4%** (161/250) | **56.8%** (142/250) | **44.8%** (112/250) | **25/250 (`10.0%`) pure `prior_leakage`** + **24/250 (`9.6%`) `truncated-thinking`** (`3,999` avg tok, +62% vs A) | **−22.8 pp** ($p < 10^{-9}$) |
 | **`qwen3-1.7b-base`** *(local)* | **19.6%** (49/250) | **17.2%** (43/250) | **7.2%** (18/250) | **3.2%** (8/250) | **32/250 (`12.8%`) pure `prior_leakage`** + **61/250 (`24.4%`) `truncated-thinking`** (`38` canon leaks on C) | **−16.4 pp** ($p < 10^{-7}$) |
+
+### Offline `lmbench-v1 → lmbench-v1.1` verifier rescore audit
+
+Historical `lmbench-v1` completions are preserved immutably without rewriting archived tables. Re-scoring all **5,672** saved `lmbench-v1` completions (the 5 completed 1,000-instance models above plus the paused 672-instance `qwen3-1.7b-cft-grpo` run) offline under the hardened `lmbench-v1.1` verifier produces **36 `pass → fail` flips and 0 `fail → pass` flips** (full per-item record in [`docs/v1_0_vs_v1_1_rescore_delta.json`](docs/v1_0_vs_v1_1_rescore_delta.json)):
+
+| Model | Tier A (`v1 → v1.1`) | Tier B (`v1 → v1.1`) | Tier C (`v1 → v1.1`) | Tier D (`v1 → v1.1`) | Flips (`pass → fail`) |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **`deepseek-reasoner`** | 99.2% → 98.8% (−1) | 96.8% → 96.8% (0) | 98.0% → 97.6% (−1) | 96.0% → 95.2% (−2) | 4 (`2` bit-exact dir-rnd, `1` dead scratch, `1` non-indexed loop) |
+| **`qwen4-35b-a3b`** | 90.4% → 90.0% (−1) | 87.6% → 87.6% (0) | 88.0% → 87.6% (−1) | 81.2% → 80.4% (−2) | 4 (`2` dead scratch, `1` idempotent `repeat`, `1` bit-exact dir-rnd) |
+| **`deepseek-chat`** | 89.6% → 89.6% (0) | 79.6% → 79.6% (0) | 76.4% → 76.4% (0) | 57.2% → 55.2% (−5) | 5 (`4` `.cftl` rounding-mismatch, `1` bit-exact dir-rnd) |
+| **`qwen3-4b-base`** | 67.6% → 67.6% (0) | 64.4% → 64.0% (−1) | 56.8% → 55.6% (−3) | 44.8% → 44.0% (−2) | 6 (`5` `.cftl` rounding-mismatch, `1` dead scratch) |
+| **`qwen3-1.7b-base`** | 19.6% → 18.8% (−2) | 17.2% → 16.8% (−1) | 7.2% → 5.2% (−5) | 3.2% → 2.4% (−2) | 10 (`4` format, `4` rounding, `1` dummy loop, `1` TwoSum `r4=0`) |
+| **`qwen3-1.7b-cft-grpo`** *(672/1k)* | 48.0% → 46.0% (−5) | 19.2% → 18.8% (−1) | 5.23% → 4.65% (−1) | — | 7 (`2` idempotent `repeat`, `2` dead scratch, `1` `status-16`, `1` fmt, `1` rnd) |
+
+Every single flip is a verified defect (zero false negatives; max completed-tier shift −2.0 pp; all headline findings unchanged). All new model runs will be evaluated cleanly on **`lmbench-v1.1`**.
 
 ### Key patterns across all five models
 1. **Four-way mechanistic split on Tier D (the false-prior trap):**
@@ -93,7 +109,8 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 
 - **2026-12-15:** Initial repository scaffold, pinned `cft-fp256` authority loader, bijective 4-tier transform engine (`A`/`B`/`C`/`D`), multi-model reasoning-format registry + preflight probe, frozen **250-task × 4-tier (`1,000`-instance)** difficulty-stratified `benchmark_lmbench_v1` manifest, unified eval runner + paired McNemar/Wilson analyzer, dynamic figure generator (`scripts/generate_figures.py`), and completed 1,000-instance sweeps on `deepseek-chat` and `deepseek-reasoner`.
 - **2026-12-16–17:** Completed full 1,000-instance local sweeps on `qwen4-35b-a3b`, `qwen3-4b-base`, and `qwen3-1.7b-base`; refreshed all four 5-model figures and verified all gates pass.
-- **Next:** Evaluate `cft-llm` post-trained LoRA adapters (`qwen3-1.7b` combined GRPO, `qwen3-4b` combined STaR) and additional open/frontier models to test whether domain fine-tuning transfers across opaque/permuted regimes or amplifies Tier-A prior lock-in.
+- **2026-12-19:** Cross-audited `cft-lmbench` against all 8 rounds of `cft-llm-v1.0.8-audit` RO-Crate findings; cut **`lmbench-v1.1`** (hardening authority integrity, `res.status == 0`, `.cftl` format/round/integrator checks, bit-exact directed rounding & TwoSum EFT, Kahan cancellation lane, post-fence truncation refusal, `exact_mcnemar_p` underflow fix, resume-invariant seeding, unambiguous Tier-D glosses, zero leaked technical canonical tokens in user prompts, and prompt-aligned backward live-opcode slicing + fail-closed dynamic opcode ablation); recorded exact offline `v1.0 → v1.1` rescore delta (`36/5,672` `pass → fail`, `0` `fail → pass`) in `docs/v1_0_vs_v1_1_rescore_delta.json`; expanded `verify/run.sh` to 10 permanent stages.
+- **Next:** Evaluate `cft-llm` post-trained LoRA adapters (`qwen3-1.7b` combined GRPO, `qwen3-4b` combined STaR) and additional open/frontier models cleanly on **`lmbench-v1.1`**.
 
 ## License
 

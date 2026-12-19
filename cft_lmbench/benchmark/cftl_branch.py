@@ -124,7 +124,7 @@ step map
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y): next x = minimum_number(x, y) + 1/4, next y = maximum_number(x, y) / 2 "
-            "(using the IEEE 754 number-preferring minnum/maxnum built-ins)."
+            "(using the IEEE 754 number-preferring minimum and maximum built-ins)."
         ),
         reference_canonical="""\
 system minmaxnum_map
@@ -325,7 +325,7 @@ step map
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "for signed soft-thresholding on state x with threshold t = 1/4: "
-            "let mag = maximum(absolute_value(x) - t, 0); next x = copysign(mag, x) + 1/2."
+            "let mag = maximum(absolute_value(x) - t, 0); next x = copy_sign(mag, x) + 1/2."
         ),
         reference_canonical="""\
 system soft_shrink
@@ -568,7 +568,7 @@ step map
         family="cftl-branch-compare",
         difficulty="L4",
         prompt=(
-            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point (fp128) with round-to-nearest-even "
+            "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y): "
             "let lo = minimum_number(x, y), let hi = maximum_number(x, y); "
             "next x = select(x <= y, natural_exponential(-lo / 4), natural_logarithm(hi + 2) / 2), "

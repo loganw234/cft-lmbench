@@ -248,7 +248,7 @@ halt
         difficulty="L3",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program for signed soft-thresholding with threshold r1 > 0: "
-            "compute copysign(max(|r0| - r1, 0), r0) and deposit 1 result."
+            "compute copy_sign(max(|r0| - r1, 0), r0) (magnitude of max(|r0| - r1, 0) with sign of r0) and deposit 1 result."
         ),
         reference_canonical="""\
 .format   fp64
@@ -339,7 +339,7 @@ halt
         family="cfta-compare-branch",
         difficulty="L3",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program using lane predication (setact / actall): "
+            "Write a 64-bit IEEE 754 CFTA program using lane predication (deactivate inactive lanes, then restore all lanes): "
             "compute r3 = r0 + r1; if r0 > 0, deactivate lanes where r0 <= 0 and update r3 = r0 - r1; "
             "reactivate all lanes and deposit r3."
         ),
@@ -446,8 +446,8 @@ halt
         family="cfta-compare-branch",
         difficulty="L4",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program using a quiet..endquiet region: "
-            "inside quiet..endquiet compute r3 = r0 + r1 and r4 = r0 - r1; "
+            "Write a 64-bit IEEE 754 CFTA program using an exception-suppressing quiet region: "
+            "inside the quiet region compute r3 = r0 + r1 and r4 = r0 - r1; "
             "outside the quiet region, if r0 <= r1 deposit r3 else deposit r4."
         ),
         reference_canonical="""\
@@ -471,7 +471,7 @@ halt
         family="cfta-compare-branch",
         difficulty="L4",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program for a 2-branch gated update using setact/actall: "
+            "Write a 64-bit IEEE 754 CFTA program for a 2-branch gated update using lane predication: "
             "initialize r3 = r0 * r0 + r2; deactivate lanes where r0 >= r1 (keep active only where r0 < r1) "
             "and overwrite r3 = r1 * r1 - r2; reactivate all lanes and deposit r3."
         ),
@@ -496,7 +496,7 @@ halt
         family="cfta-compare-branch",
         difficulty="L4",
         prompt=(
-            "Write a 128-bit IEEE 754 (fp128) CFTA program that clamps r0 into [r1, r2] (assuming r1 <= r2), "
+            "Write a 128-bit IEEE 754 CFTA program that clamps r0 into [r1, r2] (assuming r1 <= r2), "
             "deposits the clamped value, and deposits 1.0 if r0 was strictly outside [r1, r2] (r0 < r1 or r2 < r0) else 0.0 (2 deposits)."
         ),
         reference_canonical="""\

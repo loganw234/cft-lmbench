@@ -31,7 +31,7 @@ export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 
 ONLY=""; SKIP=""; REQUIRE_ALL=0; LIST=0; RESUME=""; FRESH=0; BUDGET=""
 
-BUDGET_QUICK=authority,unit,controls-drift,controls-leak-b,controls-prior-d,controls-think-unknown
+BUDGET_QUICK=authority,unit,controls-drift,controls-leak-b,controls-prior-d,controls-think-unknown,controls-seq-overflow,controls-cftl-fmt-rnd,controls-post-fence-cap
 BUDGET_FULL=""
 
 die () { echo "FATAL: $*" >&2; exit 2; }
@@ -244,6 +244,49 @@ try:
     res = extract_program('<scratchpad>draft</scratchpad>\n' + bt + 'cftl\nsystem s\n' + bt, expected_lang='cftl')
     print(res)
     sys.exit(1 if (not res.ok and res.failure_code == 'unknown-reasoning-format') else 0)
+except Exception as e:
+    print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
+    sys.exit(0)"
+
+MUST_FAIL=1
+stage controls-seq-overflow "CFTA ERR_DEPOSIT_OVERFLOW (status=16) MUST be refused with cfta-run:status-16" -- \
+  "$PYTHON" -c "import sys; from cft_lmbench.authority import load_authority; from cft_lmbench.benchmark.suite import build_benchmark_v1
+try:
+    auth = load_authority()
+    t = {x.task_id: x for x in build_benchmark_v1()}['cfta_loop_08_running_sum_dep4']
+    bt = chr(96) * 3
+    src = bt + 'cfta\n.format fp64\n.deposits 4\nrepeat 4\n  deposit r0\n  add r4, r0, r0\n  deposit r4\n  add r4, r4, r0\n  deposit r4\n  add r4, r4, r0\n  deposit r4\n  deposit r4\nendrep\nhalt\n' + bt
+    v = t.score(auth, src, tier='A')
+    print(v)
+    sys.exit(1 if (not v.passed and v.failure_code == 'cfta-run:status-16') else 0)
+except Exception as e:
+    print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
+    sys.exit(0)"
+
+MUST_FAIL=1
+stage controls-cftl-fmt-rnd "CFTL wrong format or wrong rounding MUST be refused by code" -- \
+  "$PYTHON" -c "import sys; from cft_lmbench.authority import load_authority; from cft_lmbench.benchmark.suite import build_benchmark_v1
+try:
+    auth = load_authority()
+    t = {x.task_id: x for x in build_benchmark_v1()}['cftl_mix_06_fp32_rdn_flow']
+    bt = chr(96) * 3
+    v1 = t.score(auth, bt + 'cftl\n' + t.reference_canonical.replace('format fp32', 'format fp64') + bt, tier='A')
+    v2 = t.score(auth, bt + 'cftl\n' + t.reference_canonical.replace('round rdn', 'round rne') + bt, tier='A')
+    print(v1, v2)
+    ok = (not v1.passed and v1.failure_code == 'format-mismatch' and not v2.passed and v2.failure_code == 'rounding-mismatch')
+    sys.exit(1 if ok else 0)
+except Exception as e:
+    print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
+    sys.exit(0)"
+
+MUST_FAIL=1
+stage controls-post-fence-cap "finish_reason=length after closed code fence MUST be refused as truncated-output" -- \
+  "$PYTHON" -c "import sys; from cft_lmbench.extract import extract_program
+try:
+    bt = chr(96) * 3
+    res = extract_program('<think>ok</think>\n' + bt + 'cftl\nsystem s\n' + bt + '\ntrailing...', expected_lang='cftl', finish_reason='length')
+    print(res)
+    sys.exit(1 if (not res.ok and res.failure_code == 'truncated-output') else 0)
 except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
     sys.exit(0)"

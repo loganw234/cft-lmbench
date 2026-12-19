@@ -636,7 +636,7 @@ halt
         family="cfta-loops-recurrence",
         difficulty="L4",
         prompt=(
-            "Write a 128-bit IEEE 754 (fp128) CFTA program starting (x, y) = (r0, r1) and repeating 6 times: "
+            "Write a 128-bit IEEE 754 CFTA program starting (x, y) = (r0, r1) and repeating 6 times: "
             "(x, y) <- (y, x + y); deposit final y - x."
         ),
         reference_canonical="""\
@@ -667,18 +667,18 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program starting x = r0, lo = r0, hi = r0 and repeating 5 times: "
-            "x <- r1 - 0.5 * x, lo <- min(lo, x), hi <- max(hi, x); deposit lo then hi (2 deposits)."
+            "x <- r1 - 1.5 * x, lo <- min(lo, x), hi <- max(hi, x); deposit lo then hi (2 deposits)."
         ),
         reference_canonical="""\
 .format   fp64
 .deposits 2
-.const    ZERO = 0.0
-.const    HALF = 0.5
+.const    ZERO    = 0.0
+.const    ONEHALF = 1.5
 add       r3, r0, ZERO
 add       r4, r0, ZERO
 add       r5, r0, ZERO
 repeat 5
-  mul     r6, r3, HALF
+  mul     r6, r3, ONEHALF
   sub     r3, r1, r6
   min     r4, r4, r3
   max     r5, r5, r3
@@ -690,7 +690,7 @@ halt
         test_lanes=small,
         reference_fn=lambda a, b, c: (
             lambda x, lo, hi: list(
-                [((x := b - x * Fraction(1, 2)), (lo := min(lo, x)), (hi := max(hi, x))) for _ in range(5)][-1][1:]
+                [((x := b - x * Fraction(3, 2)), (lo := min(lo, x)), (hi := max(hi, x))) for _ in range(5)][-1][1:]
             )
         )(a, a, a),
     ))

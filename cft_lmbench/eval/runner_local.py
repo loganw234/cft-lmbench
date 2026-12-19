@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -72,6 +73,13 @@ def _strip_trailing_special(text: str, eos_tokens: list[str]) -> str:
                 out = out[: -len(tok)]
                 changed = True
     return out
+
+
+def _batch_seed(base_seed: int, batch: list[tuple[str, Any, int]]) -> int:
+    """Derive a pause/resume-invariant deterministic seed from the batch's first item key."""
+    tier, task, sidx = batch[0]
+    digest = hashlib.sha256(f"{base_seed}:{tier}:{task.task_id}:{sidx}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:4], "big") & 0x7FFFFFFF
 
 
 def run_local_eval(
@@ -176,7 +184,7 @@ def run_local_eval(
         bs = max(1, batch_size)
         for batch_start in range(0, len(pending), bs):
             batch = pending[batch_start : batch_start + bs]
-            _set_seed(seed + batch_start)
+            _set_seed(_batch_seed(seed, batch))
 
             prompt_texts: list[str] = []
             for tier, task, _sidx in batch:

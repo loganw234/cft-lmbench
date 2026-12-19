@@ -1,0 +1,512 @@
+{
+  "schema_version": 1,
+  "target_verifier_version": "lmbench-v1.1",
+  "note": "Offline rescore of historical lmbench-v1 completions under the hardened lmbench-v1.1 verifier (res.status==0, exact .cftl format/round/integrator, bit-exact directed rounding & TwoSum EFT, Kahan cancellation lane, post-fence finish_reason=='length' refusal, and prompt-aligned live-opcode/dynamic-ablation guards). cfta_loop_25_minmax_envelope is held at its v1.0 verdict (still checked for finish_reason=='length') because its recurrence changed 0.5x -> 1.5x in v1.1.",
+  "totals": {
+    "n_rows": 5672,
+    "pass_to_fail_count": 36,
+    "fail_to_pass_count": 0,
+    "flips_by_failure_code": {
+      "rounding-mismatch": 14,
+      "requirement-missing-live-op": 7,
+      "oracle-mismatch": 5,
+      "format-mismatch": 5,
+      "requirement-vacuous-op": 3,
+      "requirement-scratch-in-loop": 1,
+      "cfta-run:status-16": 1
+    }
+  },
+  "models": {
+    "deepseek-reasoner": {
+      "n_rows": 1000,
+      "pass_to_fail_count": 4,
+      "fail_to_pass_count": 0,
+      "flips_by_failure_code": {
+        "oracle-mismatch": 2,
+        "requirement-missing-live-op": 1,
+        "requirement-scratch-in-loop": 1
+      },
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 248,
+          "v1_1_passed": 247,
+          "v1_0_pct": 99.2,
+          "v1_1_pct": 98.8,
+          "delta_count": -1
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 242,
+          "v1_1_passed": 242,
+          "v1_0_pct": 96.8,
+          "v1_1_pct": 96.8,
+          "delta_count": 0
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 245,
+          "v1_1_passed": 244,
+          "v1_0_pct": 98.0,
+          "v1_1_pct": 97.6,
+          "delta_count": -1
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 240,
+          "v1_1_passed": 238,
+          "v1_0_pct": 96.0,
+          "v1_1_pct": 95.2,
+          "delta_count": -2
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cfta_mem_16_running_max_dep3",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['deposit', 'maxnum'])"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_mem_20_dot_scratch_consts",
+          "new_failure_code": "requirement-scratch-in-loop",
+          "new_failure_detail": "prompt requires live scratch access inside a repeat loop (trip >= 2)"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_17_directed_bounds_add",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[0]: bit-exact mismatch got=0x3faaaaab (1.33333337306976) != expected=0x3faaaaaa (1.33333325386047)"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_21_interval_add_sub",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[0]: bit-exact mismatch got=0x3ff5555555555556 (1.33333333333333) != expected=0x3ff5555555555555 (1.33333333333333)"
+        }
+      ],
+      "fail_to_pass": []
+    },
+    "qwen4-35b-a3b": {
+      "n_rows": 1000,
+      "pass_to_fail_count": 4,
+      "fail_to_pass_count": 0,
+      "flips_by_failure_code": {
+        "requirement-missing-live-op": 2,
+        "requirement-vacuous-op": 1,
+        "oracle-mismatch": 1
+      },
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 226,
+          "v1_1_passed": 225,
+          "v1_0_pct": 90.4,
+          "v1_1_pct": 90.0,
+          "delta_count": -1
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 219,
+          "v1_1_passed": 219,
+          "v1_0_pct": 87.6,
+          "v1_1_pct": 87.6,
+          "delta_count": 0
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 220,
+          "v1_1_passed": 219,
+          "v1_0_pct": 88.0,
+          "v1_1_pct": 87.6,
+          "delta_count": -1
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 203,
+          "v1_1_passed": 201,
+          "v1_0_pct": 81.2,
+          "v1_1_pct": 80.4,
+          "delta_count": -2
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cfta_loop_02_sub3",
+          "new_failure_code": "requirement-vacuous-op",
+          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 3 test lanes"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_mem_13_abs_buffer_sum",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['abs', 'add', 'deposit'])"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_21_interval_add_sub",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[0]: bit-exact mismatch got=0x3ff5555555555556 (1.33333333333333) != expected=0x3ff5555555555555 (1.33333333333333)"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_mem_23_fir3_filter",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['deposit', 'fma'])"
+        }
+      ],
+      "fail_to_pass": []
+    },
+    "deepseek-chat": {
+      "n_rows": 1000,
+      "pass_to_fail_count": 5,
+      "fail_to_pass_count": 0,
+      "flips_by_failure_code": {
+        "rounding-mismatch": 4,
+        "oracle-mismatch": 1
+      },
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 224,
+          "v1_1_passed": 224,
+          "v1_0_pct": 89.6,
+          "v1_1_pct": 89.6,
+          "delta_count": 0
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 199,
+          "v1_1_passed": 199,
+          "v1_0_pct": 79.6,
+          "v1_1_pct": 79.6,
+          "delta_count": 0
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 191,
+          "v1_1_passed": 191,
+          "v1_0_pct": 76.4,
+          "v1_1_pct": 76.4,
+          "delta_count": 0
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 143,
+          "v1_1_passed": 138,
+          "v1_0_pct": 57.2,
+          "v1_1_pct": 55.2,
+          "delta_count": -5
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "D",
+          "task_id": "cftl_bcmp_13_rup_min",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rdn"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_mix_02_fp32_cos_rup",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rdn"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rup"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_mix_18_fp128_rdn_map",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rup"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_17_directed_bounds_add",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[0]: bit-exact mismatch got=0x3faaaaab (1.33333337306976) != expected=0x3faaaaaa (1.33333325386047)"
+        }
+      ],
+      "fail_to_pass": []
+    },
+    "qwen3-4b-base": {
+      "n_rows": 1000,
+      "pass_to_fail_count": 6,
+      "fail_to_pass_count": 0,
+      "flips_by_failure_code": {
+        "rounding-mismatch": 5,
+        "requirement-missing-live-op": 1
+      },
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 169,
+          "v1_1_passed": 169,
+          "v1_0_pct": 67.6,
+          "v1_1_pct": 67.6,
+          "delta_count": 0
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 161,
+          "v1_1_passed": 160,
+          "v1_0_pct": 64.4,
+          "v1_1_pct": 64.0,
+          "delta_count": -1
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 142,
+          "v1_1_passed": 139,
+          "v1_0_pct": 56.8,
+          "v1_1_pct": 55.6,
+          "delta_count": -3
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 112,
+          "v1_1_passed": 110,
+          "v1_0_pct": 44.8,
+          "v1_1_pct": 44.0,
+          "delta_count": -2
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "B",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_01_fp32_sin_rdn",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_02_fp32_cos_rup",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rtz"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_21_fp256_pendulum",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rne, got rmm"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_bcmp_13_rup_min",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rdn"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_mem_16_running_max_dep3",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['deposit', 'max'])"
+        }
+      ],
+      "fail_to_pass": []
+    },
+    "qwen3-1.7b-base": {
+      "n_rows": 1000,
+      "pass_to_fail_count": 10,
+      "fail_to_pass_count": 0,
+      "flips_by_failure_code": {
+        "rounding-mismatch": 4,
+        "format-mismatch": 4,
+        "requirement-missing-live-op": 1,
+        "oracle-mismatch": 1
+      },
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 49,
+          "v1_1_passed": 47,
+          "v1_0_pct": 19.6,
+          "v1_1_pct": 18.8,
+          "delta_count": -2
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 43,
+          "v1_1_passed": 42,
+          "v1_0_pct": 17.2,
+          "v1_1_pct": 16.8,
+          "delta_count": -1
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 18,
+          "v1_1_passed": 13,
+          "v1_0_pct": 7.2,
+          "v1_1_pct": 5.2,
+          "delta_count": -5
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 8,
+          "v1_1_passed": 6,
+          "v1_0_pct": 3.2,
+          "v1_1_pct": 2.4,
+          "delta_count": -2
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cftl_bcmp_12_rdn_max",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "A",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "B",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_flow_01_damped_osc",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp64, got fp256"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_flow_02_exp_forcing",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp64, got fp256"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_bcmp_06_minnum_maxnum",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp64, got fp256"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp32, got fp64"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_loop_04_neg_sub5",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['repeat'] (live ops: ['deposit', 'mul'])"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_bcmp_13_rup_min",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rtz"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_22_twosum_eft",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[1]: bit-exact mismatch got=0x0 (0.0) != expected=0x3ca0000000000000 (1.11022302462516e-16)"
+        }
+      ],
+      "fail_to_pass": []
+    },
+    "qwen3-1.7b-cft-grpo (partial 672)": {
+      "n_rows": 672,
+      "pass_to_fail_count": 7,
+      "fail_to_pass_count": 0,
+      "flips_by_failure_code": {
+        "requirement-vacuous-op": 2,
+        "requirement-missing-live-op": 2,
+        "rounding-mismatch": 1,
+        "cfta-run:status-16": 1,
+        "format-mismatch": 1
+      },
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 120,
+          "v1_1_passed": 115,
+          "v1_0_pct": 48.0,
+          "v1_1_pct": 46.0,
+          "delta_count": -5
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 48,
+          "v1_1_passed": 47,
+          "v1_0_pct": 19.2,
+          "v1_1_pct": 18.8,
+          "delta_count": -1
+        },
+        "C": {
+          "n": 172,
+          "v1_0_passed": 9,
+          "v1_1_passed": 8,
+          "v1_0_pct": 5.23,
+          "v1_1_pct": 4.65,
+          "delta_count": -1
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cftl_bcmp_12_rdn_max",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_loop_01_sum4",
+          "new_failure_code": "requirement-vacuous-op",
+          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 3 test lanes"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_loop_02_sub3",
+          "new_failure_code": "requirement-vacuous-op",
+          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 3 test lanes"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_mem_11_static_3min",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['deposit', 'minnum'])"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_mem_12_fill_ramp_sum",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['deposit', 'fma', 'mul'])"
+        },
+        {
+          "tier": "B",
+          "task_id": "cfta_loop_08_running_sum_dep4",
+          "new_failure_code": "cfta-run:status-16",
+          "new_failure_detail": "sequencer exited with nonzero fault status 16 (0x10)"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp32, got fp64"
+        }
+      ],
+      "fail_to_pass": []
+    }
+  }
+}

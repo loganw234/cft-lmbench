@@ -8,6 +8,8 @@ from typing import Callable, Sequence
 
 import mpmath
 
+from ..requirements import CftaRequirements
+
 DIFFICULTIES: tuple[str, ...] = ("L1", "L2", "L3", "L4")
 
 
@@ -23,6 +25,9 @@ class CftlTaskSpec:
     reference_fn: Callable[[Sequence[Fraction], int], Sequence[mpmath.mpf]]
     rel_tol: float = 1e-10
     abs_tol: float = 1e-12
+    expected_format: str | None = None
+    expected_round: str | None = None
+    expected_integrator: str | None = None
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,8 @@ class CftaTaskSpec:
     expected_format: str = "fp64"
     rel_tol: float = 1e-12
     abs_tol: float = 1e-12
+    exact_bit_match: bool = False
+    requirements: CftaRequirements | None = None
 
 
 def to_mpf(v: Fraction) -> mpmath.mpf:

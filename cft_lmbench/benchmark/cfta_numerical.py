@@ -221,8 +221,8 @@ halt
         family="cfta-bits-seeds-numerical",
         difficulty="L2",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program that constructs copysign(r0, r1) using ONLY raw integer bitwise ops "
-            "(iand r0 with 0x7fffffffffffffff, iand r1 with 0x8000000000000000, ior them), then deposits 1 result."
+            "Write a 64-bit IEEE 754 CFTA program that constructs copy_sign(r0, r1) using ONLY raw integer bitwise ops "
+            "(bitwise-AND r0 with 0x7fffffffffffffff, bitwise-AND r1 with 0x8000000000000000, bitwise-OR them), then deposits 1 result."
         ),
         reference_canonical="""\
 .format   fp64
@@ -244,7 +244,7 @@ halt
         family="cfta-bits-seeds-numerical",
         difficulty="L2",
         prompt=(
-            "Write a 32-bit IEEE 754 (fp32) CFTA program for positive r0 that computes 1 / r0 using hardware reciprocal seed "
+            "Write a 32-bit IEEE 754 CFTA program for positive r0 that computes 1 / r0 using hardware reciprocal seed "
             "and 2 Newton-Raphson iterations, then deposits 1 result."
         ),
         reference_canonical="""\
@@ -272,7 +272,7 @@ halt
         family="cfta-bits-seeds-numerical",
         difficulty="L2",
         prompt=(
-            "Write a 32-bit IEEE 754 (fp32) CFTA program for positive r0 that computes 1 / sqrt(r0) using hardware rsqrt seed "
+            "Write a 32-bit IEEE 754 CFTA program for positive r0 that computes 1 / sqrt(r0) using the hardware inverse-square-root seed "
             "and 2 Newton-Raphson iterations, then deposits 1 result."
         ),
         reference_canonical="""\
@@ -304,7 +304,7 @@ halt
         family="cfta-bits-seeds-numerical",
         difficulty="L3",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes 1 / r0 to full fp64 accuracy (~1e-12) "
+            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes 1 / r0 to full 64-bit accuracy (~1e-12) "
             "using hardware reciprocal seed and 3 Newton-Raphson iterations, then deposits 1 result."
         ),
         reference_canonical="""\
@@ -331,8 +331,8 @@ halt
         family="cfta-bits-seeds-numerical",
         difficulty="L3",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes 1 / sqrt(r0) to full fp64 accuracy (~1e-12) "
-            "using hardware rsqrt seed and 3 Newton-Raphson iterations, then deposits 1 result."
+            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes 1 / sqrt(r0) to full 64-bit accuracy (~1e-12) "
+            "using the hardware inverse-square-root seed and 3 Newton-Raphson iterations, then deposits 1 result."
         ),
         reference_canonical="""\
 .format    fp64
@@ -460,7 +460,7 @@ halt
         difficulty="L3",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program for non-zero (r0, r1) that computes sqrt(r0^2 + r1^2) "
-            "via rsqrt_seed + 3 Newton iterations multiplied by (r0^2 + r1^2), and deposits 1 result."
+            "via the hardware inverse-square-root seed + 3 Newton iterations multiplied by (r0^2 + r1^2), and deposits 1 result."
         ),
         reference_canonical="""\
 .format    fp64
@@ -493,7 +493,7 @@ halt
         difficulty="L3",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program for positive normal (r0, r1) that doubles r0 via raw integer exponent addition "
-            "(ishl 0x1 by 52 then iadd), halves r1 via raw integer exponent subtraction (ishr 0x1000000000000000 by 8 then isub), "
+            "(logical left shift 0x1 by 52 then raw integer addition), halves r1 via raw integer exponent subtraction (logical right shift 0x1000000000000000 by 8 then raw integer subtraction), "
             "and deposits (2 * r0) - (0.5 * r1)."
         ),
         reference_canonical="""\
@@ -522,7 +522,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that normalizes the 2D vector (r0, r1) to unit length "
-            "(r0 / sqrt(r0^2 + r1^2), r1 / sqrt(r0^2 + r1^2)) using rsqrt_seed + 3 Newton iterations, "
+            "(r0 / sqrt(r0^2 + r1^2), r1 / sqrt(r0^2 + r1^2)) using the hardware inverse-square-root seed + 3 Newton iterations, "
             "and deposits both normalized components (2 deposits)."
         ),
         reference_canonical="""\
@@ -558,7 +558,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program solving a * x^2 + b * x - c = 0 with positive (a, b, c) = (r0, r1, r2) "
-            "for the positive root (-b + sqrt(b^2 + 4*a*c)) / (2*a) using rsqrt_seed and recip_seed with 3 Newton iterations each; "
+            "for the positive root (-b + sqrt(b^2 + 4*a*c)) / (2*a) using the hardware inverse-square-root seed and hardware reciprocal seed with 3 Newton iterations each; "
             "deposit 1 result."
         ),
         reference_canonical="""\
@@ -604,7 +604,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program for positive (r0, r1) that computes the AM-GM gap "
-            "0.5 * (r0 + r1) - sqrt(r0 * r1) using rsqrt_seed + 3 Newton iterations, and deposits 1 result."
+            "0.5 * (r0 + r1) - sqrt(r0 * r1) using the hardware inverse-square-root seed + 3 Newton iterations, and deposits 1 result."
         ),
         reference_canonical="""\
 .format    fp64
@@ -639,7 +639,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that initializes s = r0 + r2 and performs a 4-iteration compensated accumulation of r1 onto s "
-            "using rev8 augadd/augerr (s_new = augadd(s, r1), err = augerr(s, r1), c <- c + err) and finally deposits s + c (= r0 + r2 + 4*r1)."
+            "using the hardware augmented-addition sum and rounding-error instructions (s_new = aug_sum(s, r1), err = aug_err(s, r1), c <- c + err) and finally deposits s + c (= r0 + r2 + 4*r1)."
         ),
         reference_canonical="""\
 .format   fp64
@@ -656,8 +656,10 @@ add       r7, r3, r4
 deposit   r7
 halt
 """,
-        test_lanes=std,
+        test_lanes=(*std, (Fraction(1 << 52), Fraction(1, 2), Fraction(0))),
         reference_fn=lambda a, b, c: [a + c + 4 * b],
+        rel_tol=1e-16,
+        abs_tol=0.0,
     ))
 
     T.append(CftaTaskSpec(
@@ -666,7 +668,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program for non-zero (r0, r1, r2) that computes the unit 3D vector "
-            "(r0, r1, r2) / sqrt(r0^2 + r1^2 + r2^2) via rsqrt_seed + 3 Newton iterations and deposits all 3 components (3 deposits)."
+            "(r0, r1, r2) / sqrt(r0^2 + r1^2 + r2^2) via the hardware inverse-square-root seed + 3 Newton iterations and deposits all 3 components (3 deposits)."
         ),
         reference_canonical="""\
 .format    fp64

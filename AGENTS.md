@@ -22,10 +22,15 @@ skip a failure.
 ## The authority
 
 `cft-fp256`'s `python/cft_golden` (`lang`, `asm`, `seq`, `softfloat`) and
-`python/cftc`, pinned at commit `f4c4f7ab51cad419796cc07efe23581a0060da71`
-(language version `1.4`; `python/` tree `8f9a480d` byte-identical to `cft-llm`'s `6196267e` and `2cbd7dd1`) in `cft_lmbench/authority.py`, **is the authority**.
+`python/cftc`, pinned at commit `cc7b5c620af6967309e54cc6b78a1221d272ec1c`
+(language version `1.4`; `python/` tree `8f9a480d` byte-identical across
+`6196267e`, `2cbd7dd1`, `f4c4f7ab`, and `cc7b5c62`) in `cft_lmbench/authority.py`,
+**is the authority**.
 
 - Never reimplement a `.cftl` or `.cfta` parser, compiler, or simulator in `cft-lmbench`.
+- `load_authority()` enforces full tree integrity (`HEAD:python` tree hash, per-file
+  git blob SHA-1, `git ls-files -v` hidden index flags, sibling/orphan `.pyc`
+  refusal, ephemeral `sys.pycache_prefix`, and `sys.modules` shadowing checks).
 - Every tier (`A`, `B`, `C`, `D`) is a strict, invertible token-level bijection
   `T_k: Canonical <-> Surface_k` whose inverse feeds the pinned `cft-fp256` oracle.
 - Every refusal must name its code; never degrade silently or accept a drifted
