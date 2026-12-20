@@ -31,11 +31,20 @@ skip a failure.
 - `load_authority()` enforces full tree integrity (`HEAD:python` tree hash, per-file
   git blob SHA-1, `git ls-files -v` hidden index flags, sibling/orphan `.pyc`
   refusal, ephemeral `sys.pycache_prefix`, and `sys.modules` shadowing checks).
-- Every tier (`A`, `B`, `C`, `D`) is a strict, invertible token-level bijection
-  `T_k: Canonical <-> Surface_k` whose inverse feeds the pinned `cft-fp256` oracle.
+- Every tier (`A`, `B`, `C`, `D`, plus the `A+` `canonical-table` length control and
+  seeded `B`/`C` bijection variants in `cft_lmbench/tiers.py`) is a strict, invertible
+  token-level bijection `T_k: Canonical <-> Surface_k` whose inverse feeds the pinned
+  `cft-fp256` oracle.
 - Every refusal must name its code; never degrade silently or accept a drifted
   `cft-fp256` checkout without explicitly updating the pin and recording it.
 - Keep `cft-fp256/programs/` strictly **held out** of any benchmark prompt examples.
+
+## Packaging & external audits (RO-Crate 1.2)
+
+`cft_lmbench/rocrate/` packages dual-profile (`audit` + `full`) RO-Crate 1.2 archives sharing
+an identical `core_experiment_sha256` (`scripts/build_rocrate.sh`), with offline cold-cache
+`roc-validator` verification and a machine-enforced adversarial audit protocol (`audits/`).
+**Always build RO-Crates on WSL ext4 (e.g. `/root/cft-llm-work/ro-crate/`), never on `/mnt/c`.**
 
 ## The environments (do not confuse them)
 

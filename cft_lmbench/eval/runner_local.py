@@ -22,7 +22,8 @@ import sys
 import time
 from typing import Any
 
-from ..authority import CFT_FP256_COMMIT, TIER_IDS, load_authority
+from ..authority import CFT_FP256_COMMIT, CFT_FP256_PYTHON_TREE, TIER_IDS, load_authority
+from ..benchmark.freeze import MANIFEST_PATH
 from ..benchmark.suite import SUITE_VERSION, BenchmarkTask
 from ..benchmark.types import DIFFICULTIES
 from ..extract import ReasoningFormat, probe_reasoning_format, resolve_reasoning_format
@@ -280,6 +281,7 @@ def run_local_eval(
                         "failure_detail": v.failure_detail,
                         "canonical_hash": v.canonical_hash,
                         "prior_leakage": v.prior_leakage,
+                        "prior_slip_pair": v.prior_slip_pair,
                         "detected_format": v.detected_format,
                         "metrics": v.metrics,
                         "content": content,
@@ -309,9 +311,12 @@ def run_local_eval(
         for sidx in range(samples_per_task)
     ]
     ordered_recs = [existing[k] for k in ordered_keys if k in existing]
+    manifest_sha = hashlib.sha256(MANIFEST_PATH.read_bytes()).hexdigest() if MANIFEST_PATH.is_file() else None
     run_meta = {
         "suite_version": SUITE_VERSION,
+        "manifest_sha256": manifest_sha,
         "authority_commit": CFT_FP256_COMMIT,
+        "authority_python_tree": CFT_FP256_PYTHON_TREE,
         "prompt_version": PROMPT_VERSION,
         "prompt_bundle_sha256": prompt_bundle_sha256(),
         "model_name": model_name,

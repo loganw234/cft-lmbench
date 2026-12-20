@@ -26,7 +26,13 @@ import mpmath
 from .authority import Authority
 from .extract import ExtractionResult, ReasoningFormat, extract_program
 from .requirements import CftaRequirements, check_cfta_requirements
-from .tiers import CanonicalTokenLeakError, get_tier_spec, surface_to_canonical
+from .tiers import (
+    CanonicalTokenLeakError,
+    apply_single_pair_swap,
+    get_tier_spec,
+    present_tier_d_pairs,
+    surface_to_canonical,
+)
 
 
 @dataclass(frozen=True)
@@ -40,6 +46,7 @@ class TierVerdict:
     canonical_source: str | None = None
     canonical_hash: str | None = None
     prior_leakage: bool = False
+    prior_slip_pair: str | None = None
     detected_format: str | None = None
     metrics: dict[str, Any] = field(default_factory=dict)
 
@@ -482,6 +489,7 @@ def verify_cftl_tier(
     )
 
     prior_leak = False
+    prior_slip: str | None = None
     if spec.tier == "D" and not passed:
         a_passed, _, _, _, _, _ = _check_and_run_cftl(
             auth,
@@ -496,6 +504,24 @@ def verify_cftl_tier(
             expected_integrator=expected_integrator,
         )
         prior_leak = a_passed
+        if not prior_leak:
+            for pair in present_tier_d_pairs(canonical_src, "cftl"):
+                reverted = apply_single_pair_swap(canonical_src, pair, "cftl")
+                s_ok, _, _, _, _, _ = _check_and_run_cftl(
+                    auth,
+                    reverted,
+                    n_steps=n_steps,
+                    initial_states=initial_states,
+                    reference_fn=reference_fn,
+                    rel_tol=rel_tol,
+                    abs_tol=abs_tol,
+                    expected_format=expected_format,
+                    expected_round=expected_round,
+                    expected_integrator=expected_integrator,
+                )
+                if s_ok:
+                    prior_slip = f"{pair[0]}<->{pair[1]}"
+                    break
 
     return TierVerdict(
         tier=spec.tier,
@@ -507,6 +533,7 @@ def verify_cftl_tier(
         canonical_source=canonical_src,
         canonical_hash=chash,
         prior_leakage=prior_leak,
+        prior_slip_pair=prior_slip,
         detected_format=ext.detected_format,
         metrics=metrics,
     )
@@ -576,6 +603,7 @@ def verify_cfta_tier(
     )
 
     prior_leak = False
+    prior_slip: str | None = None
     if spec.tier == "D" and not passed:
         a_passed, _, _, _, _, _ = _check_and_run_cfta(
             auth,
@@ -589,6 +617,23 @@ def verify_cfta_tier(
             requirements=requirements,
         )
         prior_leak = a_passed
+        if not prior_leak:
+            for pair in present_tier_d_pairs(canonical_src, "cfta"):
+                reverted = apply_single_pair_swap(canonical_src, pair, "cfta")
+                s_ok, _, _, _, _, _ = _check_and_run_cfta(
+                    auth,
+                    reverted,
+                    test_lanes=test_lanes,
+                    reference_fn=reference_fn,
+                    rel_tol=rel_tol,
+                    abs_tol=abs_tol,
+                    expected_format=expected_format,
+                    reference_bits=reference_bits,
+                    requirements=requirements,
+                )
+                if s_ok:
+                    prior_slip = f"{pair[0]}<->{pair[1]}"
+                    break
 
     return TierVerdict(
         tier=spec.tier,
@@ -600,6 +645,7 @@ def verify_cfta_tier(
         canonical_source=canonical_src,
         canonical_hash=chash,
         prior_leakage=prior_leak,
+        prior_slip_pair=prior_slip,
         detected_format=ext.detected_format,
         metrics=metrics,
     )

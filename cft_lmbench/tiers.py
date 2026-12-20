@@ -17,10 +17,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import random
 import re
 from typing import Mapping
 
 from .authority import LANGUAGES, TIER_IDS, TIER_NAMES
+
+CONTROL_TIER_IDS: tuple[str, ...] = ("A+",)
+ALL_TIER_IDS: tuple[str, ...] = (*TIER_IDS, *CONTROL_TIER_IDS)
+ALL_TIER_NAMES: dict[str, str] = {**TIER_NAMES, "A+": "canonical-table"}
 
 
 class TierTransformError(ValueError):
@@ -159,14 +164,14 @@ class TierSpec:
 
 
 def _build_spec(tier: str, language: str) -> TierSpec:
-    if tier not in TIER_IDS:
-        raise ValueError(f"unknown tier {tier!r}; expected one of {TIER_IDS}")
+    if tier not in ALL_TIER_IDS:
+        raise ValueError(f"unknown tier {tier!r}; expected one of {ALL_TIER_IDS}")
     if language not in LANGUAGES:
         raise ValueError(f"unknown language {language!r}; expected one of {LANGUAGES}")
 
     fwd: dict[str, str] = {}
     if language == "cftl":
-        if tier == "A":
+        if tier in ("A", "A+"):
             fwd = {}
         elif tier == "B":
             fwd.update(_numbered_map(CFTL_BUILTINS, "op_"))
@@ -180,7 +185,7 @@ def _build_spec(tier: str, language: str) -> TierSpec:
             fwd.update(_pair_map(CFTL_PERMUTED_PAIRS))
         case_ins = False
     else:  # cfta
-        if tier == "A":
+        if tier in ("A", "A+"):
             fwd = {}
         elif tier == "B":
             fwd.update(_numbered_map(CFTA_ALU_OPS, "op_"))
@@ -209,7 +214,7 @@ def _build_spec(tier: str, language: str) -> TierSpec:
 
     return TierSpec(
         tier=tier,
-        name=TIER_NAMES[tier],
+        name=ALL_TIER_NAMES[tier],
         language=language,
         forward=fwd,
         inverse=inv,
@@ -219,8 +224,57 @@ def _build_spec(tier: str, language: str) -> TierSpec:
 
 
 TIER_SPECS: dict[tuple[str, str], TierSpec] = {
-    (t, lang): _build_spec(t, lang) for t in TIER_IDS for lang in LANGUAGES
+    (t, lang): _build_spec(t, lang) for t in ALL_TIER_IDS for lang in LANGUAGES
 }
+
+
+def build_seeded_tier_spec(tier: str, language: str, seed: int) -> TierSpec:
+    """Build an independently seeded bijection variant for B/C token-mapping robustness checks.
+
+    Shuffles the `op_XX`/`kw_XX`/etc. index assignment deterministically under `seed` while
+    preserving the exact vocabulary, arity, and strict bijectivity of Tier B or Tier C.
+    """
+    t = tier.upper()
+    lang = language.lower()
+    if t not in ("B", "C") or lang not in LANGUAGES:
+        raise ValueError(f"seeded bijection variants are defined for Tiers B/C, got ({tier!r}, {language!r})")
+    rng = random.Random(f"cft-lmbench:{t}:{lang}:{seed}")
+
+    def _shuffled_numbered(tokens: tuple[str, ...], prefix: str) -> dict[str, str]:
+        ids = [f"{prefix}{idx:02d}" for idx in range(1, len(tokens) + 1)]
+        rng.shuffle(ids)
+        return dict(zip(tokens, ids))
+
+    fwd: dict[str, str] = {}
+    if lang == "cftl":
+        fwd.update(_shuffled_numbered(CFTL_BUILTINS, "op_"))
+        if t == "C":
+            fwd.update(_shuffled_numbered(CFTL_KEYWORDS, "kw_"))
+            fwd.update(_shuffled_numbered(CFTL_FORMATS, "ty_"))
+            fwd.update(_shuffled_numbered(CFTL_ROUNDS, "rm_"))
+            fwd.update(_shuffled_numbered(CFTL_INTEGRATORS, "int_"))
+        case_ins = False
+    else:
+        fwd.update(_shuffled_numbered(CFTA_ALU_OPS, "op_"))
+        if t == "C":
+            fwd.update(_shuffled_numbered(CFTA_CTRL_OPS, "ctl_"))
+            fwd.update(_shuffled_numbered(CFTA_DIRECTIVES, ".dir_"))
+            fwd.update(_shuffled_numbered(CFTA_FORMATS, "ty_"))
+            fwd.update(_shuffled_numbered(CFTA_ROUNDS, "rm_"))
+        case_ins = True
+
+    inv = {v: k for k, v in fwd.items()}
+    assert len(inv) == len(fwd)
+    forbidden = frozenset(k for k in fwd if k not in inv)
+    return TierSpec(
+        tier=t,
+        name=f"{ALL_TIER_NAMES[t]}-seed{seed}",
+        language=lang,
+        forward=fwd,
+        inverse=inv,
+        forbidden_canonical=forbidden,
+        case_insensitive=case_ins,
+    )
 
 
 def get_tier_spec(tier: str, language: str) -> TierSpec:
@@ -363,3 +417,34 @@ def surface_to_canonical(
         unique = tuple(dict.fromkeys(all_leaked))
         raise CanonicalTokenLeakError(spec.tier, spec.language, unique)
     return "".join(out)
+
+
+def apply_single_pair_swap(
+    source: str,
+    pair: tuple[str, str],
+    language: str,
+) -> str:
+    """Apply a single Tier-D swap pair `(a, b)` to code tokens (preserving comments/literals)."""
+    lang = language.lower()
+    if lang not in LANGUAGES:
+        raise ValueError(f"unsupported language {language!r}")
+    a, b = pair
+    mapping = {a: b, b: a}
+    fn = _transform_cftl_code if lang == "cftl" else _transform_cfta_code
+    out: list[str] = []
+    for line in source.splitlines(keepends=True):
+        code, comment = _split_comment(line)
+        new_code, _ = fn(code, mapping, None)
+        out.append(new_code + comment)
+    return "".join(out)
+
+
+def present_tier_d_pairs(source: str, language: str) -> tuple[tuple[str, str], ...]:
+    """Return all Tier-D permuted pairs that actually occur in `source` code tokens."""
+    lang = language.lower()
+    pairs = CFTL_PERMUTED_PAIRS if lang == "cftl" else CFTA_PERMUTED_PAIRS
+    found: list[tuple[str, str]] = []
+    for pair in pairs:
+        if apply_single_pair_swap(source, pair, lang) != source:
+            found.append(pair)
+    return tuple(found)

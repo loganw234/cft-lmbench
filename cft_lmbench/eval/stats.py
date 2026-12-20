@@ -15,8 +15,99 @@ from collections import Counter, defaultdict
 import math
 from typing import Any, Iterable
 
-from ..authority import LANGUAGES, TIER_IDS, TIER_NAMES
+from ..authority import Authority, LANGUAGES, TIER_IDS, TIER_NAMES
 from ..benchmark.types import DIFFICULTIES
+from ..extract import extract_program
+from ..tiers import ALL_TIER_IDS, ALL_TIER_NAMES, CanonicalTokenLeakError, surface_to_canonical
+
+FAILURE_BUCKETS: tuple[str, ...] = (
+    "passed",
+    "truncated_thinking",
+    "truncated_output",
+    "extraction_refusal",
+    "canonical_token_leak",
+    "frontend_compile_or_asm_refusal",
+    "directive_mismatch",
+    "requirement_violation",
+    "pure_prior_leakage",
+    "partial_prior_slip",
+    "runtime_or_semantic_error",
+)
+
+
+def classify_row_bucket(
+    row: dict[str, Any],
+    *,
+    auth: Authority | None = None,
+) -> str:
+    """Assign a mutually exclusive failure-mode bucket (authority-verified when `auth` is provided).
+
+    Mirrors cft-llm Round 9 F-03: never relies on a fragile allowlist to separate front-end
+    compile/assemble refusals from semantic/runtime failures when `auth` is supplied.
+    """
+    if row.get("passed"):
+        return "passed"
+    code = str(row.get("failure_code") or "")
+    if code == "truncated-thinking":
+        return "truncated_thinking"
+    if code == "truncated-output":
+        return "truncated_output"
+    if code in ("empty-response", "no-code-block", "unknown-reasoning-format"):
+        return "extraction_refusal"
+    if code == "canonical-token-leak":
+        return "canonical_token_leak"
+    if row.get("prior_leakage"):
+        return "pure_prior_leakage"
+    if row.get("prior_slip_pair"):
+        return "partial_prior_slip"
+    if code in ("format-mismatch", "rounding-mismatch", "integrator-mismatch"):
+        return "directive_mismatch"
+    if code.startswith("requirement-"):
+        return "requirement_violation"
+
+    if auth is not None and row.get("content") is not None:
+        lang = str(row.get("language") or "")
+        tier = str(row.get("tier") or "A")
+        ext = extract_program(
+            str(row.get("content", "")),
+            expected_lang=lang,
+            reasoning_text=row.get("reasoning_content"),
+            finish_reason=row.get("finish_reason"),
+        )
+        if not ext.ok:
+            if ext.failure_code == "truncated-thinking":
+                return "truncated_thinking"
+            if ext.failure_code == "truncated-output":
+                return "truncated_output"
+            return "extraction_refusal"
+        try:
+            canon = surface_to_canonical(ext.source, tier, lang)
+        except CanonicalTokenLeakError:
+            return "canonical_token_leak"
+        if lang == "cftl":
+            try:
+                sys_obj = auth.lang.compile_text(canon, "<classify.cftl>")
+                auth.cftc.compile_graph(
+                    sys_obj.graph,
+                    steps=1,
+                    target="sw",
+                    stem=sys_obj.graph.system,
+                    source="<classify.cftl>",
+                    source_bytes=canon.encode("utf-8"),
+                )
+            except Exception:
+                return "frontend_compile_or_asm_refusal"
+        elif lang == "cfta":
+            try:
+                img = auth.asm.assemble_image(canon, "<classify.cfta>")
+                auth.seq.Program.from_bytes(img.to_bytes(), scratch_depth=img.scratch_depth)
+            except Exception:
+                return "frontend_compile_or_asm_refusal"
+        return "runtime_or_semantic_error"
+
+    if code.startswith(("cftl-parse:", "cftl-compile:", "cfta-asm:")):
+        return "frontend_compile_or_asm_refusal"
+    return "runtime_or_semantic_error"
 
 
 def wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, float, float]:
@@ -62,6 +153,7 @@ def _group_stats(recs: list[dict[str, Any]]) -> dict[str, Any]:
     rate, lo, hi = wilson_ci(passed, n)
     mean_reward = sum(float(r.get("reward", 0.0)) for r in recs) / n if n else 0.0
     prior_leaks = sum(1 for r in recs if r.get("prior_leakage"))
+    prior_slips = sum(1 for r in recs if r.get("prior_slip_pair") and not r.get("prior_leakage"))
     n_fail = n - passed
     tok_leaks = sum(1 for r in recs if r.get("failure_code") == "canonical-token-leak")
     trunc = sum(1 for r in recs if r.get("failure_code") in ("truncated-thinking", "truncated-output"))
@@ -90,6 +182,8 @@ def _group_stats(recs: list[dict[str, Any]]) -> dict[str, Any]:
         "prior_leakage_count": prior_leaks,
         "prior_leakage_rate": round(prior_leaks / n, 6) if n else 0.0,
         "prior_leakage_among_failures": round(prior_leaks / n_fail, 6) if n_fail else 0.0,
+        "prior_slip_count": prior_slips,
+        "prior_slip_rate": round(prior_slips / n, 6) if n else 0.0,
         "canonical_token_leaks": tok_leaks,
         "truncated_count": trunc,
         "mean_completion_tokens": round(sum(comp_toks) / len(comp_toks), 1) if comp_toks else None,
@@ -103,6 +197,7 @@ def summarize_records(
     *,
     model_name: str = "unknown",
     run_meta: dict[str, Any] | None = None,
+    auth: Authority | None = None,
 ) -> dict[str, Any]:
     """Compute complete tier, difficulty, family, failure, and paired McNemar stats."""
     recs = list(records)
@@ -111,7 +206,7 @@ def summarize_records(
         by_tier[str(r["tier"])].append(r)
 
     tier_summary: dict[str, Any] = {}
-    for tier in TIER_IDS:
+    for tier in ALL_TIER_IDS:
         trecs = by_tier.get(tier, [])
         if not trecs:
             continue
@@ -135,20 +230,28 @@ def summarize_records(
             for r in trecs
             if not r.get("passed") and r.get("failure_code")
         )
+        bucket_counts = Counter(classify_row_bucket(r, auth=auth) for r in trecs)
+        slip_pairs = Counter(
+            str(r["prior_slip_pair"])
+            for r in trecs
+            if r.get("prior_slip_pair") and not r.get("prior_leakage")
+        )
         fmt_counts = Counter(str(r.get("detected_format") or "none") for r in trecs)
         tier_summary[tier] = {
-            "tier_name": TIER_NAMES[tier],
+            "tier_name": ALL_TIER_NAMES[tier],
             "overall": _group_stats(trecs),
             "by_language": by_lang,
             "by_difficulty": by_diff,
             "by_family": by_fam,
             "failure_codes": dict(fail_counts.most_common()),
+            "failure_buckets": {b: bucket_counts.get(b, 0) for b in FAILURE_BUCKETS if bucket_counts.get(b, 0) > 0},
+            "prior_slip_by_pair": dict(slip_pairs.most_common()),
             "detected_formats": dict(fmt_counts.most_common()),
         }
 
     # Exact paired McNemar tests across every pair of evaluated tiers on shared (task_id, sample_idx).
     paired: dict[str, Any] = {}
-    present_tiers = [t for t in TIER_IDS if t in by_tier]
+    present_tiers = [t for t in ALL_TIER_IDS if t in by_tier]
     lookup = {
         t: {(str(r["task_id"]), int(r.get("sample_idx", 0))): bool(r.get("passed")) for r in by_tier[t]}
         for t in present_tiers

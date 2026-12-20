@@ -383,10 +383,204 @@ def plot_family_breakdown(summaries: list[dict], out_path: Path) -> None:
     plt.close(fig)
 
 
+def plot_mechanistic_friction_and_slips(
+    mech_data: dict,
+    friction_data: dict,
+    out_path: Path,
+) -> None:
+    """3-panel mechanistic figure: Tier-D decomposition, single-op slip pairs, and Tier B/C self-catch."""
+    fig, (ax1, ax2, ax3) = plt.subplots(
+        1, 3, figsize=(17.2, 5.5), gridspec_kw={"width_ratios": [1.18, 0.92, 1.15]}
+    )
+
+    models_m = mech_data.get("models", {})
+    models_f = friction_data.get("models", {})
+
+    # --- Panel A: Tier-D Outcome & Prior-Interference Decomposition (5 full Tier-D models) ---
+    td_order = [
+        m
+        for m in (
+            "deepseek-reasoner",
+            "qwen4-35b-a3b-local",
+            "deepseek-chat",
+            "qwen3-4b-base",
+            "qwen3-1.7b-base",
+        )
+        if m in models_m and models_m[m].get("tier_d_prior_decomposition", {}).get("n", 0) > 0
+    ]
+    short_names = {
+        "deepseek-reasoner": "DeepSeek-R1",
+        "qwen4-35b-a3b-local": "Qwen3.5-35B",
+        "deepseek-chat": "DeepSeek-Chat",
+        "qwen3-4b-base": "Qwen3-4B",
+        "qwen3-1.7b-base": "Qwen3-1.7B",
+        "qwen3-1.7b-cft-grpo": "Qwen3-1.7B\n(CFT-GRPO)",
+    }
+
+    y1 = np.arange(len(td_order))
+    seg_defs = [
+        ("Passed", "#2d6a4f"),
+        ("Pure Prior Leak", "#c84b31"),
+        ("Single-Op Slip", "#f59e0b"),
+        ("Truncated Think", "#7c3aed"),
+        ("Other Failure", "#94a3b8"),
+    ]
+    stacks: dict[str, list[float]] = {k: [] for k, _ in seg_defs}
+    for m in td_order:
+        b = models_m[m]["failure_buckets_by_tier"]["D"]
+        n = float(sum(b.values()) or 1)
+        passed = b.get("passed", 0)
+        pure = b.get("pure_prior_leakage", 0)
+        slip = b.get("partial_prior_slip", 0)
+        trunc = b.get("truncated_thinking", 0)
+        other = int(n) - passed - pure - slip - trunc
+        stacks["Passed"].append(100.0 * passed / n)
+        stacks["Pure Prior Leak"].append(100.0 * pure / n)
+        stacks["Single-Op Slip"].append(100.0 * slip / n)
+        stacks["Truncated Think"].append(100.0 * trunc / n)
+        stacks["Other Failure"].append(100.0 * other / n)
+
+    left = np.zeros(len(td_order))
+    for label, color in seg_defs:
+        vals = np.array(stacks[label])
+        ax1.barh(y1, vals, left=left, height=0.58, color=color, edgecolor="#ffffff", lw=0.7, label=label)
+        left += vals
+
+    for idx, m in enumerate(td_order):
+        td = models_m[m]["tier_d_prior_decomposition"]
+        comb = td["combined_prior_attributed"]
+        if comb >= 15:
+            pct = 100.0 * td["combined_share_of_failures"]
+            ax1.text(
+                stacks["Passed"][idx] + (stacks["Pure Prior Leak"][idx] + stacks["Single-Op Slip"][idx]) / 2.0,
+                idx,
+                f"{comb}\n({pct:.0f}% fail)",
+                ha="center",
+                va="center",
+                fontsize=7.6,
+                color="#ffffff",
+                fontweight="bold",
+            )
+        elif m == "qwen4-35b-a3b-local":
+            trunc = models_m[m]["failure_buckets_by_tier"]["D"].get("truncated_thinking", 0)
+            pct_t = 100.0 * trunc / max(1, td["failed"])
+            ax1.text(
+                stacks["Passed"][idx]
+                + stacks["Pure Prior Leak"][idx]
+                + stacks["Single-Op Slip"][idx]
+                + stacks["Truncated Think"][idx] / 2.0,
+                idx,
+                f"{trunc}\n({pct_t:.0f}%)",
+                ha="center",
+                va="center",
+                fontsize=7.4,
+                color="#ffffff",
+                fontweight="bold",
+            )
+
+    ax1.set_yticks(y1)
+    ax1.set_yticklabels([short_names.get(m, m) for m in td_order])
+    ax1.invert_yaxis()
+    ax1.set_xlim(0, 100)
+    ax1.set_xlabel("Share of Tier-D Tasks (%, N = 250)")
+    ax1.set_title("A. Tier-D Prior Trap Decomposition (v1.1)")
+    ax1.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.17),
+        ncol=3,
+        fontsize=7.8,
+        columnspacing=0.8,
+        handlelength=1.1,
+    )
+
+    # --- Panel B: Top Single-Operator Partial Prior Slips Across All Models ---
+    agg_pairs = mech_data.get("aggregate_tier_d_partial_slip_by_pair", {})
+    top_pairs = list(agg_pairs.items())[:9]
+    y2 = np.arange(len(top_pairs))
+    p_labels = [k.replace("<->", " ↔ ") for k, _ in top_pairs]
+    p_vals = [int(v) for _, v in top_pairs]
+    total_slips = sum(int(v) for v in agg_pairs.values())
+
+    bars2 = ax2.barh(y2, p_vals, height=0.62, color="#d97706", edgecolor="#92400e", lw=0.7)
+    for bar, val in zip(bars2, p_vals):
+        ax2.text(
+            val + 0.25,
+            bar.get_y() + bar.get_height() / 2.0,
+            str(val),
+            va="center",
+            ha="left",
+            fontsize=8.6,
+            fontweight="bold",
+            color="#1e293b",
+        )
+    ax2.set_yticks(y2)
+    ax2.set_yticklabels(p_labels, fontsize=8.7)
+    ax2.invert_yaxis()
+    ax2.set_xlim(0, max(p_vals or [1]) * 1.22)
+    ax2.set_xlabel("Single-Op Slip Count (All Models)")
+    ax2.set_title(f"B. Single-Op Prior Slips (n = {total_slips})")
+
+    # --- Panel C: In-Trace Canonical Self-Catch Rate (Tiers B & C) ---
+    sc_order = [
+        m
+        for m in (
+            "deepseek-reasoner",
+            "qwen3-4b-base",
+            "qwen4-35b-a3b-local",
+            "qwen3-1.7b-base",
+            "qwen3-1.7b-cft-grpo",
+        )
+        if m in models_f and models_f[m].get("tiers", {}).get("B", {}).get("behavioral", {}).get("canonical_self_catch_rate") is not None
+    ]
+    y3 = np.arange(len(sc_order))
+    h3 = 0.34
+    sc_b = [
+        100.0 * models_f[m]["tiers"]["B"]["behavioral"]["canonical_self_catch_rate"]
+        for m in sc_order
+    ]
+    sc_c = [
+        100.0 * models_f[m]["tiers"]["C"]["behavioral"]["canonical_self_catch_rate"]
+        for m in sc_order
+    ]
+
+    b_bars = ax3.barh(y3 - h3 / 2, sc_b, height=h3, color="#1b4965", label="Tier B (opaque-names)")
+    c_bars = ax3.barh(y3 + h3 / 2, sc_c, height=h3, color="#0077b6", alpha=0.82, label="Tier C (opaque-tokens)")
+
+    for bar, val in zip(b_bars, sc_b):
+        ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=8.0, color="#1b4965", fontweight="bold")
+    for bar, val in zip(c_bars, sc_c):
+        ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=8.0, color="#005f8c", fontweight="bold")
+
+    # Highlight specialized GRPO collapse vs unspecialized 1.7B parent
+    if "qwen3-1.7b-cft-grpo" in sc_order:
+        g_idx = sc_order.index("qwen3-1.7b-cft-grpo")
+        ax3.axhspan(g_idx - 0.45, g_idx + 0.45, color="#fef2f2", zorder=0)
+
+    ax3.set_yticks(y3)
+    ax3.set_yticklabels([short_names.get(m, m) for m in sc_order])
+    ax3.invert_yaxis()
+    ax3.set_xlim(0, 118)
+    ax3.set_xlabel("Clean Output After Canonical Mention in <think> (%)")
+    ax3.set_title("C. In-Trace Canonical Self-Catch (Tiers B & C)")
+    ax3.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, fontsize=8.2)
+
+    fig.suptitle(
+        "Mechanistic Prior-Interference Diagnostics Across 5,672 Hardened v1.1 Completions",
+        fontsize=12.5,
+        fontweight="bold",
+        y=0.98,
+    )
+    fig.subplots_adjust(left=0.085, right=0.985, top=0.86, bottom=0.23, wspace=0.58)
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Generate cft-lmbench figures from results/*/summary.json")
     ap.add_argument("--results-dir", default="results")
     ap.add_argument("--out-dir", default="docs/figures")
+    ap.add_argument("--mechanistic-json", default="docs/mechanistic_diagnostics.json")
+    ap.add_argument("--friction-json", default="docs/reasoning_friction.json")
     args = ap.parse_args(argv)
 
     root = Path(__file__).resolve().parents[1]
@@ -405,7 +599,18 @@ def main(argv: list[str] | None = None) -> int:
     plot_tier_d_trap_and_tokens(summaries, out_dir / "tier_d_prior_trap.png")
     plot_family_breakdown(summaries, out_dir / "family_breakdown.png")
 
-    print(f"Generated 4 figures in {out_dir} from {len(summaries)} model(s): {[s['model'] for s in summaries]}")
+    n_figs = 4
+    mech_p = (root / args.mechanistic_json).resolve()
+    fric_p = (root / args.friction_json).resolve()
+    if mech_p.is_file() and fric_p.is_file():
+        plot_mechanistic_friction_and_slips(
+            json.loads(mech_p.read_text(encoding="utf-8")),
+            json.loads(fric_p.read_text(encoding="utf-8")),
+            out_dir / "mechanistic_friction_and_slips.png",
+        )
+        n_figs = 5
+
+    print(f"Generated {n_figs} figures in {out_dir} from {len(summaries)} model(s): {[s['model'] for s in summaries]}")
     return 0
 
 

@@ -90,6 +90,9 @@ class Authority:
 
 # Modules verified by load_authority() within the current process (id -> (rel_path, git_blob_sha1)).
 _VERIFIED_AUTHORITY_MODULES: dict[int, tuple[str, str]] = {}
+# Verified authority roots in the current process (resolved_root -> tracked_python_blobs),
+# so lazily imported submodules from an already-verified checkout are never misflagged as shadowed.
+_VERIFIED_AUTHORITY_ROOTS: dict[Path, dict[str, str]] = {}
 
 _GIT_ENV_SCRUB_KEYS: tuple[str, ...] = (
     "GIT_DIR",
@@ -117,13 +120,18 @@ def _git_blob_sha1(raw: bytes) -> str:
 
 
 def default_cft_fp256_dir() -> Path:
-    """Resolve cft-fp256 location from env or sibling checkout."""
+    """Resolve cft-fp256 location from env, sibling checkout, or RO-Crate sibling."""
     env_dir = os.environ.get("CFT_FP256_DIR")
     if env_dir:
         return Path(env_dir)
-    sibling = Path(__file__).resolve().parents[2] / "cft-fp256"
+    parents = Path(__file__).resolve().parents
+    sibling = parents[2] / "cft-fp256"
     if sibling.exists():
         return sibling
+    if len(parents) > 3:
+        crate_sibling = parents[3] / "cft-fp256"
+        if crate_sibling.exists():
+            return crate_sibling
     return Path("/mnt/c/Users/logan/source/repos/cft-fp256")
 
 
@@ -342,6 +350,9 @@ def _verify_loaded_authority_modules(
     resolved_root = root.resolve()
     mod_hashes: list[tuple[str, str]] = []
 
+    if tracked_python_blobs is not None:
+        _VERIFIED_AUTHORITY_ROOTS[resolved_root] = dict(tracked_python_blobs)
+
     for mod_name in sorted(k for k in list(sys.modules) if _is_authority_mod_name(k)):
         mod = sys.modules.get(mod_name)
         if mod is None:
@@ -381,6 +392,19 @@ def _verify_loaded_authority_modules(
             _VERIFIED_AUTHORITY_MODULES[id(mod)] = (rel_posix or fpath.name, blob_sha)
         else:
             prev = _VERIFIED_AUTHORITY_MODULES.get(id(mod))
+            if prev is None:
+                # Check whether this module was lazily imported from a previously verified authority root
+                # and matches its exact tracked git blob.
+                for vroot, vblobs in _VERIFIED_AUTHORITY_ROOTS.items():
+                    try:
+                        vrel = fpath.relative_to(vroot).as_posix()
+                        fpath.relative_to(vroot / "python")
+                    except ValueError:
+                        continue
+                    if vblobs.get(vrel) == blob_sha:
+                        prev = (vrel, blob_sha)
+                        _VERIFIED_AUTHORITY_MODULES[id(mod)] = prev
+                        break
             if prev is None:
                 raise AuthorityDirtyError(
                     f"authority-shadowed-module: module {mod_name!r} loaded from outside verified "

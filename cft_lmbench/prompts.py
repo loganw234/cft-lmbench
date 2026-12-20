@@ -154,6 +154,11 @@ def cftl_spec_for_tier(tier: str) -> str:
 
     tier_header = {
         "A": "Tier A (canonical): standard mathematical and structural names.",
+        "A+": (
+            "Tier A+ (canonical-table control): standard mathematical and structural names, "
+            "presented with the exact same explicit lookup-table structure as Tier C to control "
+            "for prompt length and table-reading overhead."
+        ),
         "B": (
             "Tier B (opaque-names): structural keywords are standard, but ALL built-in "
             "function names are replaced by opaque `op_XX` tokens listed below. "
@@ -204,13 +209,13 @@ def cftl_spec_for_tier(tier: str) -> str:
         f"`{s('pow')}(x, y)`, `{s('powr')}(x, y)`, `{s('pown')}(x, n)`, `{s('rootn')}(x, n)`, `{s('compound')}(x, n)`",
     ]
 
-    if spec.tier in ("B", "C"):
+    if spec.tier in ("A+", "B", "C"):
         sections += [
             "",
             "## Built-in Function Dictionary (Surface Token -> Meaning)",
             _format_mapping_table([(s(tok), tok) for tok in CFTL_BUILTINS], "Surface token", "Mathematical meaning"),
         ]
-    if spec.tier == "C":
+    if spec.tier in ("A+", "C"):
         sections += [
             "",
             "## Structural Token Dictionary (Surface Token -> Role)",
@@ -260,6 +265,11 @@ def cfta_spec_for_tier(tier: str) -> str:
 
     tier_header = {
         "A": "Tier A (canonical): standard sequencer directives, control ops, and ALU mnemonics.",
+        "A+": (
+            "Tier A+ (canonical-table control): standard sequencer directives, control ops, and "
+            "ALU mnemonics, presented with the exact same explicit lookup-table structure as Tier C "
+            "to control for prompt length and table-reading overhead."
+        ),
         "B": (
             "Tier B (opaque-names): directives and control instructions are standard, but ALL "
             "ALU mnemonics are replaced by opaque `op_XX` tokens listed below. "
@@ -305,13 +315,13 @@ def cfta_spec_for_tier(tier: str) -> str:
         f"- `{s('quiet')}` ... `{s('endquiet')}` / `{s('raise')} rA`",
     ]
 
-    if spec.tier in ("B", "C"):
+    if spec.tier in ("A+", "B", "C"):
         sections += [
             "",
             "## ALU Opcode Dictionary (Surface Token -> Operation)",
             _format_mapping_table([(s(tok), tok) for tok in CFTA_ALU_OPS], "Surface mnemonic", "Operation"),
         ]
-    if spec.tier == "C":
+    if spec.tier in ("A+", "C"):
         sections += [
             "",
             "## Control, Directive & Type Dictionary (Surface Token -> Role)",

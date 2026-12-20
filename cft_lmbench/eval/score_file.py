@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
-from ..authority import CFT_FP256_COMMIT, load_authority
+from ..authority import CFT_FP256_COMMIT, CFT_FP256_PYTHON_TREE, load_authority
+from ..benchmark.freeze import MANIFEST_PATH
 from ..benchmark.suite import SUITE_VERSION, build_benchmark_v1
 from ..extract import ReasoningFormat, resolve_reasoning_format
 from ..prompts import PROMPT_VERSION, prompt_bundle_sha256
@@ -60,6 +62,7 @@ def score_completions_file(
             "failure_detail": v.failure_detail,
             "canonical_hash": v.canonical_hash,
             "prior_leakage": v.prior_leakage,
+            "prior_slip_pair": v.prior_slip_pair,
             "detected_format": v.detected_format,
             "metrics": v.metrics,
         })
@@ -77,7 +80,9 @@ def score_completions_file(
         model_name=model_name,
         run_meta={
             "suite_version": SUITE_VERSION,
+            "manifest_sha256": hashlib.sha256(MANIFEST_PATH.read_bytes()).hexdigest() if MANIFEST_PATH.is_file() else None,
             "authority_commit": CFT_FP256_COMMIT,
+            "authority_python_tree": CFT_FP256_PYTHON_TREE,
             "prompt_version": PROMPT_VERSION,
             "prompt_bundle_sha256": prompt_bundle_sha256(),
             "source_file": str(input_jsonl),

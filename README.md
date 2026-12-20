@@ -10,6 +10,7 @@
 | **Tier B** | `opaque-names` | Builtins & ALU opcodes replaced by neutral tokens (`op_01..`, `OP_01..`); structural keywords preserved | Structure-only transfer with lexical math priors severed |
 | **Tier C** | `opaque-tokens` | Both structural keywords/directives and builtins/opcodes replaced by neutral tokens (`kw_01..`, `ty_01..`, `op_01..`) | Pure in-context formal grammar learning with near-zero lexical transfer |
 | **Tier D** | `permuted` | Fixed-point-free derangement of semantics (`sin ↔ cos`, `exp ↔ log`, `min ↔ max`, `rk4 ↔ euler`, `< ↔ >`, `add ↔ sub`, `abs ↔ neg`, ...) | **False-prior trap**: detects whether a model actually obeys the provided specification or ignores it and falls back to pretraining priors |
+| **Tier A+** *(control)* | `canonical-table` | Identity mapping rendered with Tier-C-matched full Markdown lookup tables (`cft_lmbench/tiers.py`, `prompts.py`) | **Prompt-length / lookup-table control**: isolates table overhead from lexical stripping (plus `build_seeded_tier_spec` for seeded B/C mapping robustness) |
 
 ## Mechanical authority & exactness
 
@@ -17,7 +18,7 @@ Every tier is defined as a **strict, invertible token-level bijection** $T_k: \t
 
 1. Model output in Tier $k$ is validated for surface compliance — in Tiers B and C, writing forbidden canonical tokens (e.g. `sin`, `add`) is refused with code `canonical-token-leak`.
 2. Surface code is mapped back to canonical `.cftl` / `.cfta` via $T_k^{-1}$ and compiled, executed, and numerically verified by the pinned [`cft-fp256`](https://github.com/loganw234/cft-fp256) authority (`commit cc7b5c620af6967309e54cc6b78a1221d272ec1c`, `python/` tree `8f9a480d`, language `v1.4`) under full tree/blob/index/bytecode/module-shadowing integrity checks (`cft_lmbench/authority.py`).
-3. On **Tier D**, any failed candidate is also evaluated *untranslated* against the Tier A oracle to measure **`prior_leakage`** — direct mechanical evidence that the model ignored the permuted specification and emitted a standard-prior solution instead.
+3. On **Tier D**, any failed candidate is evaluated *untranslated* against the Tier A oracle to measure **`prior_leakage`** (pure prior fallback), and if `not prior_leakage`, each single present Tier-D swapped pair is individually reverted to detect single-operator **`prior_slip_pair`** (`partial_prior_slip`, e.g. `add<->sub`, `rdn<->rup`, `sin<->cos`) without double-counting.
 4. Every tier's specification prompt (`cft_lmbench/prompts.py`) is generated directly from the `TierSpec` table so the prompt and verifier can never drift out of sync.
 
 ## Quick start
@@ -95,7 +96,23 @@ Every single flip is a verified defect (zero false negatives; max completed-tier
    - *Small reasoning (`qwen3-4b-base`, `qwen3-1.7b-base`, 8k):* suffer **both** direct prior leakage (`10.0%` and `12.8%` of all Tier-D tasks) **and** thinking-budget exhaustion (`9.6%` and `24.4%` truncated).
 2. **Sharp 1.7B → 4B phase transition on structural opacity (Tier C):** While `qwen3-4b-base` retains `56.8%` overall (`76.8%` `.cftl`, only `6` canonical-token leaks), `qwen3-1.7b-base` collapses to `7.2%` overall (`6.4%` `.cftl`, `38` canonical-token leaks; paired `B → C = −10.0 pp`, $p = 7.0 \times 10^{-5}$).
 
-*Regenerate all figures directly from `results/*/summary.json` with `python scripts/generate_figures.py`.*
+### Mechanistic prior-interference, failure-bucket & reasoning-friction diagnostics (`lmbench-v1.1`)
+
+Running `python3 -B -m cft_lmbench.eval.mechanistic` across all **5,672** archived completions (exact 0-mismatch parity with `docs/v1_0_vs_v1_1_rescore_delta.json`) yields [`docs/mechanistic_diagnostics.json`](docs/mechanistic_diagnostics.json) and [`docs/reasoning_friction.json`](docs/reasoning_friction.json):
+
+| Model | Tier-D Pass (`v1.1`) | Pure Prior Leak | Single-Op Slip (`prior_slip_pair`) | Combined Prior Share of D Fails | Tier-D `truncated_thinking` | Paired Compute Tax (95% Boot CI) | Tier B / C In-Trace Self-Catch |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`deepseek-reasoner`** | 238/250 (95.2%) | 0 | **3** (`2` `rdn↔rup`, `1` `recip↔rsqrt`) | **25.0%** (3/12) | 0 | `D/B`: **1.65×** `[1.48, 1.82]` | **99.6%** / **100.0%** |
+| **`qwen4-35b-a3b`** | 201/250 (80.4%) | 0 | **2** (`1` `add↔sub`, `1` `rdn↔rup`) | **4.1%** (2/49) | **36/49 (73.5%)** | `D/A`: **1.81×** `[1.59, 2.05]` | **98.3%** / **95.2%** |
+| **`deepseek-chat`** | 138/250 (55.2%) | 42 | **33** (`8` `add↔sub`, `6` `sin↔cos`, `5` `min↔max`, `5` `rdn↔rup`, ...) | **67.0%** (75/112) | 0 | `D/A`: **1.30×** `[1.23, 1.37]` | *n/a (no `<think>`)* |
+| **`qwen3-4b-base`** | 110/250 (44.0%) | 25 | **17** (`35/49 = 71.4%` of `.cftl` D fails!) | **30.0%** (42/140) | 24/140 (17.1%) | `D/A`: **1.62×** `[1.49, 1.78]` | **99.6%** / **97.6%** |
+| **`qwen3-1.7b-base`** | 6/250 (2.4%) | 32 | **7** (`5` `rk4↔euler`, ...) | **16.0%** (39/244) | 58/244 (23.8%) | `C/A`: **1.30×** `[1.22, 1.39]` | **91.5%** / **84.8%** |
+| **`qwen3-1.7b-cft-grpo`** *(672)* | — | — | — | — | — | `C/A`: **2.76×** `[2.32, 3.41]` | **58.0%** / **47.1%** *(−34 to −38 pp vs base!)* |
+
+1. **Single-operator slips uncover 62 additional Tier-D prior failures (`add↔sub`: 11, `rdn↔rup`: 9, `sin↔cos`: 9, `min↔max`: 6, `rk4↔euler`: 6):** on `deepseek-chat`, pure leakage + single-op slips explain **67.0% (`75/112`)** of all Tier-D failures; even `deepseek-reasoner` incurs `3/12` (`25.0%`) single-op slips on Tier-D `.cfta`.
+2. **Domain specialization breaks in-trace canonical self-catch:** whenever an unspecialized base model mentions a forbidden canonical token inside `<think>` on Tiers B/C, it still emits a leak-free code block `84.8%–100.0%` of the time (`qwen3-1.7b-base`: `91.5%` / `84.8%`). After canonical CFT SFT+GRPO specialization, `qwen3-1.7b-cft-grpo` drops to **`58.0%` (Tier B, 102 leaks)** and **`47.1%` (Tier C, 91 leaks)** while paying a **2.76×** paired `C/A` compute tax.
+
+*Regenerate all 5 figures directly from `results/*/summary.json` + `docs/mechanistic_diagnostics.json` + `docs/reasoning_friction.json` with `python scripts/generate_figures.py`.*
 
 ![Four-Tier Semantic-Shift Profiles](docs/figures/tier_profiles.png)
 
@@ -105,12 +122,24 @@ Every single flip is a verified defect (zero false negatives; max completed-tier
 
 ![Per-Family Tier A to Tier D Drop](docs/figures/family_breakdown.png)
 
+![Mechanistic Prior-Interference Diagnostics](docs/figures/mechanistic_friction_and_slips.png)
+
+## RO-Crate 1.2 archival packaging & external adversarial audits
+
+`cft-lmbench` ships a dual-profile (`audit` + `full`) RO-Crate 1.2 packager (`cft_lmbench/rocrate/`) modeled after `cft-llm-v1.0.10-audit`, with a two-tier cryptographic manifest (`payload_manifest.json` + `crate_manifest.json`), profile-invariant `core_experiment_sha256`, vendored cold-cache offline `roc-validator` verification (zero network traffic), and a machine-enforced adversarial audit protocol (`audits/AUDIT_TEMPLATE.md`, `audits/audit_report.schema.json`, `C-01..C-08`):
+
+```bash
+# Build & validate lightweight audit crate on WSL ext4 (never /mnt/c)
+wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/scripts/build_rocrate.sh --profile audit --zip
+```
+
 ## Status
 
 - **2026-12-15:** Initial repository scaffold, pinned `cft-fp256` authority loader, bijective 4-tier transform engine (`A`/`B`/`C`/`D`), multi-model reasoning-format registry + preflight probe, frozen **250-task × 4-tier (`1,000`-instance)** difficulty-stratified `benchmark_lmbench_v1` manifest, unified eval runner + paired McNemar/Wilson analyzer, dynamic figure generator (`scripts/generate_figures.py`), and completed 1,000-instance sweeps on `deepseek-chat` and `deepseek-reasoner`.
 - **2026-12-16–17:** Completed full 1,000-instance local sweeps on `qwen4-35b-a3b`, `qwen3-4b-base`, and `qwen3-1.7b-base`; refreshed all four 5-model figures and verified all gates pass.
 - **2026-12-19:** Cross-audited `cft-lmbench` against all 10 rounds of `cft-llm-v1.0.10-audit` RO-Crate findings (including GPT-6.3 Astra's Round 9–10 closure & out-of-lane stress methodology); cut **`lmbench-v1.1`** (hardening authority integrity, `res.status == 0`, `.cftl` format/round/integrator checks, bit-exact directed rounding & TwoSum EFT with reversed and odd-tie lanes, 6-lane permutation/sign `std` & non-dyadic `pos` grids, post-fence truncation refusal, `exact_mcnemar_p` underflow fix, resume-invariant seeding, CPU-only `runner_local` imports, unambiguous Tier-D glosses, zero leaked technical canonical tokens in user prompts, and prompt-aligned backward live-opcode slicing + fail-closed dynamic opcode ablation); recorded exact offline `v1.0 → v1.1` rescore delta (`41/5,672` `pass → fail`, `0` `fail → pass`) in `docs/v1_0_vs_v1_1_rescore_delta.json`; expanded `verify/run.sh` to 11 permanent nonce-guarded stages including `audit-stress`.
-- **Next:** Evaluate `cft-llm` post-trained LoRA adapters (`qwen3-1.7b` combined GRPO, `qwen3-4b` combined STaR) and additional open/frontier models cleanly on **`lmbench-v1.1`**.
+- **2026-12-19 (part 2 — CPU-only mechanistic & RO-Crate 1.2 sprint):** Added Tier `A+` (`canonical-table`) prompt-length control and seeded `B`/`C` bijection builder (`tiers.py`, `prompts.py`), Tier-D single-operator `prior_slip_pair` detection (`verify.py`), authority-backed 11-bucket failure decomposition (`stats.py`), reproducible mechanistic + reasoning-friction analyzers (`eval/mechanistic.py`, `eval/friction.py`), publication figure `docs/figures/mechanistic_friction_and_slips.png`, full dual-profile (`audit` + `full`) RO-Crate 1.2 packaging & external adversarial audit kit (`cft_lmbench/rocrate/`, `audits/`, `scripts/build_rocrate.sh`), and permanent `controls-crate` negative control (12/12 stages in `verify/run.sh`).
+- **Next:** Evaluate `cft-llm` post-trained LoRA adapters (`qwen3-1.7b` combined GRPO, `qwen3-4b` combined STaR), Tier `A+` controls, and additional open/frontier models cleanly on **`lmbench-v1.1`** once GPUs are free.
 
 ## License
 

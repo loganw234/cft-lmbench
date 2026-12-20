@@ -28,7 +28,8 @@ from typing import Any
 import urllib.error
 import urllib.request
 
-from ..authority import CFT_FP256_COMMIT, TIER_IDS, load_authority
+from ..authority import CFT_FP256_COMMIT, CFT_FP256_PYTHON_TREE, TIER_IDS, load_authority
+from ..benchmark.freeze import MANIFEST_PATH
 from ..benchmark.suite import SUITE_VERSION, BenchmarkTask, build_benchmark_v1
 from ..benchmark.types import DIFFICULTIES
 from ..extract import (
@@ -278,6 +279,7 @@ def run_api_eval(
             "failure_detail": v.failure_detail,
             "canonical_hash": v.canonical_hash,
             "prior_leakage": v.prior_leakage,
+            "prior_slip_pair": v.prior_slip_pair,
             "detected_format": v.detected_format,
             "metrics": v.metrics,
             "content": resp["content"],
@@ -342,6 +344,7 @@ def run_api_eval(
             "failure_detail": v.failure_detail,
             "canonical_hash": v.canonical_hash,
             "prior_leakage": v.prior_leakage,
+            "prior_slip_pair": v.prior_slip_pair,
             "detected_format": v.detected_format,
             "metrics": v.metrics,
             "content": resp["content"],
@@ -378,9 +381,13 @@ def run_api_eval(
     ]
     ordered_recs = [existing[k] for k in ordered_keys if k in existing]
 
+    import hashlib as _hl
+    manifest_sha = _hl.sha256(MANIFEST_PATH.read_bytes()).hexdigest() if MANIFEST_PATH.is_file() else None
     run_meta = {
         "suite_version": SUITE_VERSION,
+        "manifest_sha256": manifest_sha,
         "authority_commit": CFT_FP256_COMMIT,
+        "authority_python_tree": CFT_FP256_PYTHON_TREE,
         "prompt_version": PROMPT_VERSION,
         "prompt_bundle_sha256": prompt_bundle_sha256(),
         "base_url": base_url,

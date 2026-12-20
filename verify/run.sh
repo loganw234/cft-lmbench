@@ -333,6 +333,36 @@ stage benchmark-v1 "all 250 base tasks x 4 tiers (1,000 instances) pass + 100% B
 stage audit-stress "Astra-style shortcut, single-directive mutation, cross-task & out-of-lane ref stress check" -- \
   "$PYTHON" -m cft_lmbench.benchmark.audit_stress --check
 
+STAGE_EXPECT_TOKEN="CONTROL_VERIFIED controls-crate $RUN_NONCE"
+stage controls-crate "negative control: tampered RO-Crate payload refused with crate-manifest-mismatch" -- \
+  "$PYTHON" -c "import sys, tempfile
+from pathlib import Path
+from cft_lmbench.rocrate.manifest import build_crate_manifest, build_payload_manifest, verify_manifests, write_crate_manifest, write_payload_manifest
+from cft_lmbench.rocrate.schema import CrateIntegrityError
+try:
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / 'README.md').write_text('hello\n', encoding='utf-8')
+        pm = build_payload_manifest(root, crate_version='1.1.0', crate_profile='audit', cft_lmbench_commit='a'*40, cft_fp256_commit='b'*40)
+        write_payload_manifest(root, pm)
+        cm = build_crate_manifest(root, payload_manifest=pm, registered_audits=[])
+        write_crate_manifest(root, cm)
+        verify_manifests(root)
+        (root / 'README.md').write_text('tampered\n', encoding='utf-8')
+        try:
+            verify_manifests(root)
+            print('BUG: tampered crate payload accepted')
+            sys.exit(1)
+        except CrateIntegrityError as e:
+            print('Refused as expected:', e.code, e)
+            if e.code == 'crate-manifest-mismatch':
+                print('CONTROL_VERIFIED controls-crate $RUN_NONCE')
+                sys.exit(0)
+            sys.exit(1)
+except Exception as e:
+    print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
+    sys.exit(1)"
+
 # ======================================================================
 
 echo "== summary"
