@@ -12,6 +12,9 @@ def build_tasks() -> list[CftaTaskSpec]:
         (Fraction(3), Fraction(5), Fraction(2)),
         (Fraction(-4), Fraction(2), Fraction(7)),
         (Fraction(1, 2), Fraction(-3, 2), Fraction(5, 4)),
+        (Fraction(8), Fraction(2), Fraction(-3)),
+        (Fraction(4), Fraction(3), Fraction(2)),
+        (Fraction(-5), Fraction(-2), Fraction(-7)),
     )
 
     # ---- L1 (6 tasks): 1-2 instruction float ALU kernels ----
@@ -345,7 +348,12 @@ deposit   r3
 deposit   r8
 halt
 """,
-        test_lanes=((Fraction(1), Fraction(1, 1 << 53), Fraction(0)), (Fraction(1_000_000), Fraction(1, 3), Fraction(0))),
+        test_lanes=(
+            (Fraction(1), Fraction(1, 1 << 53), Fraction(0)),
+            (Fraction(1_000_000), Fraction(1, 3), Fraction(0)),
+            (Fraction(1, 3), Fraction(1_000_000), Fraction(0)),
+            (Fraction((1 << 52) + 1), Fraction(1, 2), Fraction(0)),
+        ),
         reference_fn=lambda a, b, c: [a + b, (a + b) - Fraction(float(a) + float(b))],
         rel_tol=0.0,
         abs_tol=0.0,

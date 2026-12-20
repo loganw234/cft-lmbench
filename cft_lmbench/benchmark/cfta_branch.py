@@ -12,6 +12,9 @@ def build_tasks() -> list[CftaTaskSpec]:
         (Fraction(3), Fraction(5), Fraction(2)),
         (Fraction(-4), Fraction(2), Fraction(7)),
         (Fraction(1, 2), Fraction(-3, 2), Fraction(5, 4)),
+        (Fraction(8), Fraction(2), Fraction(-3)),
+        (Fraction(4), Fraction(3), Fraction(2)),
+        (Fraction(-5), Fraction(-2), Fraction(-7)),
     )
     cmp_lanes = (
         (Fraction(2), Fraction(2), Fraction(5)),
@@ -151,7 +154,12 @@ max       r4, r3, ZERO
 deposit   r4
 halt
 """,
-        test_lanes=((Fraction(5), Fraction(2), Fraction(0)), (Fraction(1), Fraction(3), Fraction(0)), (Fraction(4), Fraction(4), Fraction(0))),
+        test_lanes=(
+            (Fraction(5), Fraction(2), Fraction(0)),
+            (Fraction(1), Fraction(3), Fraction(0)),
+            (Fraction(4), Fraction(4), Fraction(0)),
+            (Fraction(-5), Fraction(2), Fraction(0)),
+        ),
         reference_fn=lambda a, b, c: [max(a - b, Fraction(0))],
     ))
 
@@ -172,7 +180,7 @@ select    r8, r6, r7, r5
 deposit   r8
 halt
 """,
-        test_lanes=std,
+        test_lanes=(*std, (Fraction(-1), Fraction(5), Fraction(0)), (Fraction(4), Fraction(2), Fraction(0))),
         reference_fn=lambda a, b, c: [a + b if abs(a) < abs(b) else b - a],
     ))
 
@@ -238,7 +246,13 @@ select    r6, N1, r5, r3
 deposit   r6
 halt
 """,
-        test_lanes=((Fraction(-3), Fraction(0), Fraction(0)), (Fraction(0), Fraction(0), Fraction(0)), (Fraction(5), Fraction(0), Fraction(0))),
+        test_lanes=(
+            (Fraction(-3), Fraction(0), Fraction(0)),
+            (Fraction(-1, 2), Fraction(0), Fraction(0)),
+            (Fraction(0), Fraction(0), Fraction(0)),
+            (Fraction(1, 2), Fraction(0), Fraction(0)),
+            (Fraction(5), Fraction(0), Fraction(0)),
+        ),
         reference_fn=lambda a, b, c: [Fraction(-1) if a < 0 else (Fraction(1) if a > 0 else Fraction(0))],
     ))
 
@@ -330,7 +344,13 @@ mul       r5, r3, r4
 deposit   r5
 halt
 """,
-        test_lanes=((Fraction(2), Fraction(1), Fraction(3)), (Fraction(1), Fraction(1), Fraction(3)), (Fraction(5), Fraction(1), Fraction(3))),
+        test_lanes=(
+            (Fraction(0), Fraction(1), Fraction(3)),
+            (Fraction(1), Fraction(1), Fraction(3)),
+            (Fraction(2), Fraction(1), Fraction(3)),
+            (Fraction(3), Fraction(1), Fraction(3)),
+            (Fraction(5), Fraction(1), Fraction(3)),
+        ),
         reference_fn=lambda a, b, c: [Fraction(1) if (b <= a <= c) else Fraction(0)],
     ))
 

@@ -4,12 +4,12 @@
   "note": "Offline rescore of historical lmbench-v1 completions under the hardened lmbench-v1.1 verifier (res.status==0, exact .cftl format/round/integrator, bit-exact directed rounding & TwoSum EFT, Kahan cancellation lane, post-fence finish_reason=='length' refusal, and prompt-aligned live-opcode/dynamic-ablation guards). cfta_loop_25_minmax_envelope is held at its v1.0 verdict (still checked for finish_reason=='length') because its recurrence changed 0.5x -> 1.5x in v1.1.",
   "totals": {
     "n_rows": 5672,
-    "pass_to_fail_count": 36,
+    "pass_to_fail_count": 41,
     "fail_to_pass_count": 0,
     "flips_by_failure_code": {
       "rounding-mismatch": 14,
+      "oracle-mismatch": 10,
       "requirement-missing-live-op": 7,
-      "oracle-mismatch": 5,
       "format-mismatch": 5,
       "requirement-vacuous-op": 3,
       "requirement-scratch-in-loop": 1,
@@ -90,21 +90,21 @@
     },
     "qwen4-35b-a3b": {
       "n_rows": 1000,
-      "pass_to_fail_count": 4,
+      "pass_to_fail_count": 5,
       "fail_to_pass_count": 0,
       "flips_by_failure_code": {
+        "oracle-mismatch": 2,
         "requirement-missing-live-op": 2,
-        "requirement-vacuous-op": 1,
-        "oracle-mismatch": 1
+        "requirement-vacuous-op": 1
       },
       "tiers": {
         "A": {
           "n": 250,
           "v1_0_passed": 226,
-          "v1_1_passed": 225,
+          "v1_1_passed": 224,
           "v1_0_pct": 90.4,
-          "v1_1_pct": 90.0,
-          "delta_count": -1
+          "v1_1_pct": 89.6,
+          "delta_count": -2
         },
         "B": {
           "n": 250,
@@ -134,9 +134,15 @@
       "pass_to_fail": [
         {
           "tier": "A",
+          "task_id": "cfta_arith_15_l1_norm3",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[3]: got=7.0, expected=13.0, diff=6.000e+00 > tol=1.400e-11"
+        },
+        {
+          "tier": "A",
           "task_id": "cfta_loop_02_sub3",
           "new_failure_code": "requirement-vacuous-op",
-          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 3 test lanes"
+          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 6 test lanes"
         },
         {
           "tier": "C",
@@ -161,11 +167,11 @@
     },
     "deepseek-chat": {
       "n_rows": 1000,
-      "pass_to_fail_count": 5,
+      "pass_to_fail_count": 6,
       "fail_to_pass_count": 0,
       "flips_by_failure_code": {
         "rounding-mismatch": 4,
-        "oracle-mismatch": 1
+        "oracle-mismatch": 2
       },
       "tiers": {
         "A": {
@@ -187,10 +193,10 @@
         "C": {
           "n": 250,
           "v1_0_passed": 191,
-          "v1_1_passed": 191,
+          "v1_1_passed": 190,
           "v1_0_pct": 76.4,
-          "v1_1_pct": 76.4,
-          "delta_count": 0
+          "v1_1_pct": 76.0,
+          "delta_count": -1
         },
         "D": {
           "n": 250,
@@ -202,6 +208,12 @@
         }
       },
       "pass_to_fail": [
+        {
+          "tier": "C",
+          "task_id": "cfta_mem_24_scratch_minmax_span",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[4]: got=0.0, expected=1.0, diff=1.000e+00 > tol=2.000e-12"
+        },
         {
           "tier": "D",
           "task_id": "cftl_bcmp_13_rup_min",
@@ -237,20 +249,21 @@
     },
     "qwen3-4b-base": {
       "n_rows": 1000,
-      "pass_to_fail_count": 6,
+      "pass_to_fail_count": 8,
       "fail_to_pass_count": 0,
       "flips_by_failure_code": {
         "rounding-mismatch": 5,
+        "oracle-mismatch": 2,
         "requirement-missing-live-op": 1
       },
       "tiers": {
         "A": {
           "n": 250,
           "v1_0_passed": 169,
-          "v1_1_passed": 169,
+          "v1_1_passed": 168,
           "v1_0_pct": 67.6,
-          "v1_1_pct": 67.6,
-          "delta_count": 0
+          "v1_1_pct": 67.2,
+          "delta_count": -1
         },
         "B": {
           "n": 250,
@@ -263,10 +276,10 @@
         "C": {
           "n": 250,
           "v1_0_passed": 142,
-          "v1_1_passed": 139,
+          "v1_1_passed": 138,
           "v1_0_pct": 56.8,
-          "v1_1_pct": 55.6,
-          "delta_count": -3
+          "v1_1_pct": 55.2,
+          "delta_count": -4
         },
         "D": {
           "n": 250,
@@ -278,6 +291,12 @@
         }
       },
       "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cfta_arith_22_twosum_eft",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[2] deposit[1]: bit-exact mismatch got=0x0 (0.0) != expected=0xbdc5555600000000 (-3.8805125779362e-11)"
+        },
         {
           "tier": "B",
           "task_id": "cftl_mix_06_fp32_rdn_flow",
@@ -301,6 +320,12 @@
           "task_id": "cftl_mix_21_fp256_pendulum",
           "new_failure_code": "rounding-mismatch",
           "new_failure_detail": "expected round rne, got rmm"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_arith_22_twosum_eft",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[2] deposit[1]: bit-exact mismatch got=0x0 (0.0) != expected=0xbdc5555600000000 (-3.8805125779362e-11)"
         },
         {
           "tier": "D",
@@ -427,12 +452,13 @@
     },
     "qwen3-1.7b-cft-grpo (partial 672)": {
       "n_rows": 672,
-      "pass_to_fail_count": 7,
+      "pass_to_fail_count": 8,
       "fail_to_pass_count": 0,
       "flips_by_failure_code": {
         "requirement-vacuous-op": 2,
         "requirement-missing-live-op": 2,
         "rounding-mismatch": 1,
+        "oracle-mismatch": 1,
         "cfta-run:status-16": 1,
         "format-mismatch": 1
       },
@@ -440,10 +466,10 @@
         "A": {
           "n": 250,
           "v1_0_passed": 120,
-          "v1_1_passed": 115,
+          "v1_1_passed": 114,
           "v1_0_pct": 48.0,
-          "v1_1_pct": 46.0,
-          "delta_count": -5
+          "v1_1_pct": 45.6,
+          "delta_count": -6
         },
         "B": {
           "n": 250,
@@ -471,15 +497,21 @@
         },
         {
           "tier": "A",
+          "task_id": "cfta_cmp_18_in_interval_flag",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0]: got=1.0, expected=0.0, diff=1.000e+00 > tol=1.000e-12"
+        },
+        {
+          "tier": "A",
           "task_id": "cfta_loop_01_sum4",
           "new_failure_code": "requirement-vacuous-op",
-          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 3 test lanes"
+          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 6 test lanes"
         },
         {
           "tier": "A",
           "task_id": "cfta_loop_02_sub3",
           "new_failure_code": "requirement-vacuous-op",
-          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 3 test lanes"
+          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 6 test lanes"
         },
         {
           "tier": "A",

@@ -2424,7 +2424,7 @@
       "language": "cfta",
       "family": "cfta-bits-seeds-numerical",
       "difficulty": "L3",
-      "prompt_sha256": "a2cfcb26f00945fbdf6d4aedb2ee293e058a902ae8d3275a12ed5462eb96fa2e",
+      "prompt_sha256": "603c105032d1b8f5860c49b64af3890efae930ee8a7e46dae0512432ae44c1bc",
       "canonical_hash": "937db253590858388b4a4041efe0a57d5ff6f2fef4123de29e24a9acf0ec4c25",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2434,7 +2434,7 @@
       "language": "cfta",
       "family": "cfta-bits-seeds-numerical",
       "difficulty": "L3",
-      "prompt_sha256": "6aa7ac69066a6d03a40cbbcd44063e3188fe04c48e0cae9c89d73d46c4aeccfc",
+      "prompt_sha256": "f596924a5e9f2fde997bae54b1685f8aa580cbdf5daceca0db4e8d3ac4934399",
       "canonical_hash": "55b8500ef354918efee216ebafeb53e844670e46015df038b2d5895faef5b8d7",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2494,7 +2494,7 @@
       "language": "cfta",
       "family": "cfta-bits-seeds-numerical",
       "difficulty": "L4",
-      "prompt_sha256": "f2fc516b44474d3deaaaf5cb600f026e0fa33327b662a2c0118e5b87bf3accc0",
+      "prompt_sha256": "fccefeeca3a400066cdacdcd4efa6802b2326f96cc988b7be838548a454ae623",
       "canonical_hash": "8dd14cdd45cda3e776ed6f1a05d0a1e5543c8f8c6768f66c4338121e5cf69473",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true

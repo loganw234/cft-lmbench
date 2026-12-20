@@ -13,11 +13,15 @@ def build_tasks() -> list[CftaTaskSpec]:
         (Fraction(3), Fraction(5), Fraction(2)),
         (Fraction(-4), Fraction(2), Fraction(7)),
         (Fraction(1, 2), Fraction(-3, 2), Fraction(5, 4)),
+        (Fraction(8), Fraction(2), Fraction(-3)),
+        (Fraction(4), Fraction(3), Fraction(2)),
+        (Fraction(-5), Fraction(-2), Fraction(-7)),
     )
     pos = (
         (Fraction(4), Fraction(2), Fraction(1)),
         (Fraction(9), Fraction(3), Fraction(2)),
         (Fraction(1, 4), Fraction(5), Fraction(3)),
+        (Fraction(5), Fraction(7), Fraction(3)),
     )
 
     # ---- L1 (6 tasks): raw integer bit operations ----
@@ -304,7 +308,7 @@ halt
         family="cfta-bits-seeds-numerical",
         difficulty="L3",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes 1 / r0 to full 64-bit accuracy (~1e-12) "
+            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes 1 / r0 to full 64-bit accuracy (~1e-14) "
             "using hardware reciprocal seed and 3 Newton-Raphson iterations, then deposits 1 result."
         ),
         reference_canonical="""\
@@ -322,8 +326,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [Fraction(1) / a],
-        rel_tol=1e-12,
-        abs_tol=1e-12,
+        rel_tol=1e-14,
+        abs_tol=1e-15,
     ))
 
     T.append(CftaTaskSpec(
@@ -331,7 +335,7 @@ halt
         family="cfta-bits-seeds-numerical",
         difficulty="L3",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes 1 / sqrt(r0) to full 64-bit accuracy (~1e-12) "
+            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes 1 / sqrt(r0) to full 64-bit accuracy (~1e-14) "
             "using the hardware inverse-square-root seed and 3 Newton-Raphson iterations, then deposits 1 result."
         ),
         reference_canonical="""\
@@ -352,8 +356,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [mpmath.mpf(1) / mpmath.sqrt(to_mpf(a))],
-        rel_tol=1e-12,
-        abs_tol=1e-12,
+        rel_tol=1e-14,
+        abs_tol=1e-15,
     ))
 
     T.append(CftaTaskSpec(
@@ -381,8 +385,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [Fraction(1) / a],
-        rel_tol=1e-11,
-        abs_tol=1e-12,
+        rel_tol=1e-14,
+        abs_tol=1e-15,
     ))
 
     T.append(CftaTaskSpec(
@@ -521,7 +525,7 @@ halt
         family="cfta-bits-seeds-numerical",
         difficulty="L4",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program that normalizes the 2D vector (r0, r1) to unit length "
+            "Write a 64-bit IEEE 754 CFTA program for non-zero (r0, r1) that normalizes the 2D vector (r0, r1) to unit length "
             "(r0 / sqrt(r0^2 + r1^2), r1 / sqrt(r0^2 + r1^2)) using the hardware inverse-square-root seed + 3 Newton iterations, "
             "and deposits both normalized components (2 deposits)."
         ),
@@ -656,7 +660,11 @@ add       r7, r3, r4
 deposit   r7
 halt
 """,
-        test_lanes=(*std, (Fraction(1 << 52), Fraction(1, 2), Fraction(0))),
+        test_lanes=(
+            *std,
+            (Fraction(1 << 52), Fraction(1, 2), Fraction(0)),
+            (Fraction((1 << 52) + 1), Fraction(1, 2), Fraction(0)),
+        ),
         reference_fn=lambda a, b, c: [a + c + 4 * b],
         rel_tol=1e-16,
         abs_tol=0.0,

@@ -22,11 +22,6 @@ import sys
 import time
 from typing import Any
 
-# Unsloth MUST be imported before transformers/peft/trl.
-import unsloth  # noqa: F401
-from unsloth import FastLanguageModel
-import torch
-
 from ..authority import CFT_FP256_COMMIT, TIER_IDS, load_authority
 from ..benchmark.suite import SUITE_VERSION, BenchmarkTask
 from ..benchmark.types import DIFFICULTIES
@@ -37,13 +32,17 @@ from .stats import format_markdown_report, summarize_records
 
 
 def _set_seed(seed: int) -> None:
+    import torch
+
     torch.manual_seed(seed)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
 
 
-def _assert_all_cuda(model: torch.nn.Module) -> dict[str, Any]:
+def _assert_all_cuda(model: Any) -> dict[str, Any]:
     """Verify every model parameter and active buffer lives in CUDA VRAM."""
+    import torch
+
     if not torch.cuda.is_available():
         raise RuntimeError("vram-offload-detected: CUDA is not available")
     off_gpu: list[str] = []
@@ -107,6 +106,11 @@ def run_local_eval(
     reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
 ) -> dict[str, Any]:
     """Run resumable batched local GPU evaluation across Tiers A-D."""
+    # Unsloth MUST be imported before transformers/peft/trl (deferred so module imports on CPU-only machines).
+    import unsloth  # noqa: F401
+    from unsloth import FastLanguageModel
+    import torch
+
     auth = load_authority()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

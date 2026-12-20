@@ -28,6 +28,10 @@ fi
 
 export CUDA_DEVICE_ORDER="${CUDA_DEVICE_ORDER:-PCI_BUS_ID}"
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE="${PYTHONDONTWRITEBYTECODE:-1}"
+if [ "$STATEROOT" != "$ROOT/verify/runs" ]; then
+  export PYTEST_ADDOPTS="-p no:cacheprovider${PYTEST_ADDOPTS:+ $PYTEST_ADDOPTS}"
+fi
 
 ONLY=""; SKIP=""; REQUIRE_ALL=0; LIST=0; RESUME=""; FRESH=0; BUDGET=""
 
@@ -68,7 +72,7 @@ STAGELIST="${STAGELIST% }"
 if [ "$LIST" = 1 ]; then
   while IFS=$'\t' read -r _nm _ds; do
     if [ -z "$ONLY" ] || in_list "$_nm" "$ONLY"; then _mk="*"; else _mk=" "; fi
-    printf '%s %-18s%s\n' "$_mk" "$_nm" "$_ds"
+    printf '%s %-22s%s\n' "$_mk" "$_nm" "$_ds"
   done < <(grep -E '^stage [a-z0-9-]+ "' "$SELF" \
       | sed -E 's/^stage ([a-z0-9-]+) +"([^"]*)".*/\1\t\2/')
   echo
@@ -97,6 +101,7 @@ check_names --only "$ONLY"
 check_names --skip "$SKIP"
 
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo nogit)
+FULL_COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo "$COMMIT")
 if [ -n "$RESUME" ] && [ "$FRESH" = 1 ]; then
   die "--resume and --fresh are contradictory"
 fi
@@ -116,28 +121,40 @@ else
 fi
 RUNDIR="$STATEROOT/$RUNID"
 mkdir -p "$RUNDIR"
+STAGE_TMP="$(mktemp -d)"
+trap 'rm -rf "$STAGE_TMP"' EXIT
 JSONL="$RUNDIR/stages.jsonl"
+
+# Positive interpreter liveness probe (blocks inert PYTHON=/bin/true and /bin/false)
+PY_PROBE="$("$PYTHON" -c "import sys; print(f'CFT_PY_OK {sys.version.split()[0]}')" 2>/dev/null || true)"
+case "$PY_PROBE" in
+  "CFT_PY_OK "*) PY_VERSION="${PY_PROBE#CFT_PY_OK }" ;;
+  *) die "PYTHON=$PYTHON failed positive interpreter liveness probe (got: '$PY_PROBE')" ;;
+esac
+RUN_NONCE="$("$PYTHON" -c "import secrets; print(secrets.token_hex(8))")"
 
 PASSED=0; FAILED=0; SKIPPED=0; CACHED=0
 note () { echo "   $*"; }
 
 echo "== run $RUNID"
-echo "   commit $COMMIT, python $PYTHON"
+echo "   commit $COMMIT ($FULL_COMMIT), python $PYTHON ($PY_VERSION)"
 echo "   state in $RUNDIR"
 [ -n "$BUDGET" ] && echo "   budget $BUDGET"
 
+STAGE_EXPECT_TOKEN=""
+
 stage() {
   local name=$1 desc=$2; shift 3
-  local t0 t1 rc verdict reason="" expect_fail="${MUST_FAIL:-0}"
-  MUST_FAIL=0
+  local t0 t1 rc verdict reason="" expect_tok="$STAGE_EXPECT_TOKEN"
+  STAGE_EXPECT_TOKEN=""
 
   if [ -n "$ONLY" ] && ! in_list "$name" "$ONLY"; then
     return 0
   fi
   if [ -f "$RUNDIR/$name.ok" ]; then
     CACHED=$((CACHED+1))
-    note "$(printf '%-18s %-7s %s' "$name" "ok" "(passed earlier in this run)")"
-    echo "{\"stage\":\"$name\",\"verdict\":\"ok-cached\"}" >> "$JSONL"
+    note "$(printf '%-22s %-7s %s' "$name" "ok" "(passed earlier in this run)")"
+    echo "{\"run_id\":\"$RUNID\",\"commit\":\"$FULL_COMMIT\",\"python\":\"$PYTHON\",\"python_version\":\"$PY_VERSION\",\"stage\":\"$name\",\"verdict\":\"ok-cached\"}" >> "$JSONL"
     return 0
   fi
   if in_list "$name" "$SKIP"; then
@@ -147,41 +164,37 @@ stage() {
   fi
   if [ "${verdict:-}" = SKIP ]; then
     SKIPPED=$((SKIPPED+1))
-    note "$(printf '%-18s %-7s %s' "$name" "SKIP" "$reason")"
-    echo "{\"stage\":\"$name\",\"verdict\":\"skip\",\"reason\":\"$reason\"}" >> "$JSONL"
+    note "$(printf '%-22s %-7s %s' "$name" "SKIP" "$reason")"
+    echo "{\"run_id\":\"$RUNID\",\"commit\":\"$FULL_COMMIT\",\"python\":\"$PYTHON\",\"python_version\":\"$PY_VERSION\",\"stage\":\"$name\",\"verdict\":\"skip\",\"reason\":\"$reason\"}" >> "$JSONL"
     [ "$REQUIRE_ALL" = 1 ] && FAILED=$((FAILED+1))
     STAGE_SKIP_REASON=""
     return 0
   fi
 
   t0=$(date +%s)
-  "$@" > "$RUNDIR/$name.log" 2>&1
+  (cd "$STAGE_TMP" && "$@") > "$RUNDIR/$name.log" 2>&1
   rc=$?
   t1=$(date +%s)
 
-  if [ "$expect_fail" = 1 ]; then
-    if [ "$rc" -eq 0 ]; then
-      FAILED=$((FAILED+1))
-      note "$(printf '%-18s %-7s %s' "$name" "FAIL" \
-          "NEGATIVE CONTROL DID NOT FAIL - this runner cannot detect a defect")"
-      echo "{\"stage\":\"$name\",\"verdict\":\"control-passed\"}" >> "$JSONL"
-      return 1
-    fi
-    rc=0
-    note "$(printf '%-18s %-7s %s' "$name" "ok" "(negative control failed, as it must)")"
+  if [ "$rc" -eq 0 ] && [ ! -s "$RUNDIR/$name.log" ]; then
+    echo "FAIL: stage $name exited 0 with empty output (possible inert interpreter)" >> "$RUNDIR/$name.log"
+    rc=97
+  fi
+  if [ "$rc" -eq 0 ] && [ -n "$expect_tok" ] && ! grep -qF "$expect_tok" "$RUNDIR/$name.log"; then
+    echo "FAIL: stage $name exited 0 without expected positive token '$expect_tok'" >> "$RUNDIR/$name.log"
+    rc=98
   fi
 
   if [ "$rc" -eq 0 ]; then
     : > "$RUNDIR/$name.ok"
     PASSED=$((PASSED+1))
-    [ "$expect_fail" = 1 ] || \
-      note "$(printf '%-18s %-7s %ss  %s' "$name" "ok" "$((t1-t0))" "$desc")"
-    echo "{\"stage\":\"$name\",\"verdict\":\"ok\",\"seconds\":$((t1-t0))}" >> "$JSONL"
+    note "$(printf '%-22s %-7s %ss  %s' "$name" "ok" "$((t1-t0))" "$desc")"
+    echo "{\"run_id\":\"$RUNID\",\"commit\":\"$FULL_COMMIT\",\"python\":\"$PYTHON\",\"python_version\":\"$PY_VERSION\",\"stage\":\"$name\",\"verdict\":\"ok\",\"seconds\":$((t1-t0))}" >> "$JSONL"
   else
     : > "$RUNDIR/$name.fail"
     FAILED=$((FAILED+1))
-    note "$(printf '%-18s %-7s rc=%s  see %s' "$name" "FAIL" "$rc" "$RUNDIR/$name.log")"
-    echo "{\"stage\":\"$name\",\"verdict\":\"fail\",\"rc\":$rc}" >> "$JSONL"
+    note "$(printf '%-22s %-7s rc=%s  see %s' "$name" "FAIL" "$rc" "$RUNDIR/$name.log")"
+    echo "{\"run_id\":\"$RUNID\",\"commit\":\"$FULL_COMMIT\",\"python\":\"$PYTHON\",\"python_version\":\"$PY_VERSION\",\"stage\":\"$name\",\"verdict\":\"fail\",\"rc\":$rc}" >> "$JSONL"
   fi
 }
 
@@ -192,64 +205,79 @@ stage() {
 stage authority "pinned cft-fp256 commit, lang version, and tier bijections" -- \
   "$PYTHON" -m cft_lmbench.env_check --authority-only
 
-stage unit "pytest suite (authority, 4-tier bijections, prompts, verifier)" -- \
+stage unit "pytest suite (authority, 4-tier bijections, prompts, verifier, hardening)" -- \
   "$PYTHON" -m pytest -q "$ROOT/tests"
 
-MUST_FAIL=1
-stage controls-drift "sabotaged authority commit pin MUST be refused by code" -- \
+# Permanent negative controls with positive per-run nonce verification (no exit-code inversion,
+# so neither PYTHON=/bin/true nor PYTHON=/bin/false can ever produce a passing receipt).
+
+STAGE_EXPECT_TOKEN="CONTROL_VERIFIED controls-drift $RUN_NONCE"
+stage controls-drift "negative control: sabotaged authority commit pin refused by code" -- \
   "$PYTHON" -c "import sys; from cft_lmbench.authority import AuthorityDriftError, load_authority
 try:
     load_authority(expected_commit='0'*40)
     print('BUG: drifted commit was accepted')
-    sys.exit(0)
+    sys.exit(1)
 except AuthorityDriftError as e:
     print('Refused as expected:', e.code, e)
-    sys.exit(1 if e.code == 'authority-commit-drift' else 0)
+    if e.code == 'authority-commit-drift':
+        print('CONTROL_VERIFIED controls-drift $RUN_NONCE')
+        sys.exit(0)
+    sys.exit(1)
 except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
-    sys.exit(0)"
+    sys.exit(1)"
 
-MUST_FAIL=1
-stage controls-leak-b "canonical token in Tier B surface program MUST fail with canonical-token-leak" -- \
+STAGE_EXPECT_TOKEN="CONTROL_VERIFIED controls-leak-b $RUN_NONCE"
+stage controls-leak-b "negative control: canonical token in Tier B refused with canonical-token-leak" -- \
   "$PYTHON" -c "import sys; from cft_lmbench.tiers import CanonicalTokenLeakError, surface_to_canonical
 try:
     surface_to_canonical('system s\nformat fp64\nstate x\nnext x = sin(x)\nstep map\n', 'B', 'cftl')
     print('BUG: canonical sin accepted in Tier B')
-    sys.exit(0)
+    sys.exit(1)
 except CanonicalTokenLeakError as e:
     print('Refused as expected:', e.code, e)
-    sys.exit(1 if (e.code == 'canonical-token-leak' and 'sin' in e.leaked) else 0)
+    if e.code == 'canonical-token-leak' and 'sin' in e.leaked:
+        print('CONTROL_VERIFIED controls-leak-b $RUN_NONCE')
+        sys.exit(0)
+    sys.exit(1)
 except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
-    sys.exit(0)"
+    sys.exit(1)"
 
-MUST_FAIL=1
-stage controls-prior-d "untranslated Tier A program on Tier D MUST fail and set prior_leakage=True" -- \
-  "$PYTHON" -c "import sys; from fractions import Fraction; import mpmath; from cft_lmbench.authority import load_authority; from cft_lmbench.verify import verify_cfta_tier
+STAGE_EXPECT_TOKEN="CONTROL_VERIFIED controls-prior-d $RUN_NONCE"
+stage controls-prior-d "negative control: untranslated Tier A on Tier D fails with prior_leakage=True" -- \
+  "$PYTHON" -c "import sys; from fractions import Fraction; from cft_lmbench.authority import load_authority; from cft_lmbench.verify import verify_cfta_tier
 try:
     auth = load_authority()
     src = '.format fp64\n.deposits 1\nadd r3, r0, r2\ndeposit r3\nhalt\n'
     v = verify_cfta_tier(auth, src, tier='D', test_lanes=[(Fraction(3), Fraction(1), Fraction(2))], reference_fn=lambda a, b, c: [a + c])
     print(v)
-    sys.exit(1 if (not v.passed and v.failure_code == 'oracle-mismatch' and v.prior_leakage) else 0)
+    if not v.passed and v.failure_code == 'oracle-mismatch' and v.prior_leakage:
+        print('CONTROL_VERIFIED controls-prior-d $RUN_NONCE')
+        sys.exit(0)
+    sys.exit(1)
 except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
-    sys.exit(0)"
+    sys.exit(1)"
 
-MUST_FAIL=1
-stage controls-think-unknown "unrecognized reasoning wrapper MUST be refused with unknown-reasoning-format" -- \
+STAGE_EXPECT_TOKEN="CONTROL_VERIFIED controls-think-unknown $RUN_NONCE"
+stage controls-think-unknown "negative control: unrecognized reasoning wrapper refused by code" -- \
   "$PYTHON" -c "import sys; from cft_lmbench.extract import extract_program
 try:
     bt = chr(96) * 3
     res = extract_program('<scratchpad>draft</scratchpad>\n' + bt + 'cftl\nsystem s\n' + bt, expected_lang='cftl')
     print(res)
-    sys.exit(1 if (not res.ok and res.failure_code == 'unknown-reasoning-format') else 0)
+    if not res.ok and res.failure_code == 'unknown-reasoning-format':
+        print('CONTROL_VERIFIED controls-think-unknown $RUN_NONCE')
+        sys.exit(0)
+    sys.exit(1)
 except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
-    sys.exit(0)"
+    sys.exit(1)"
 
-MUST_FAIL=1
-stage controls-seq-overflow "CFTA ERR_DEPOSIT_OVERFLOW (status=16) MUST be refused with cfta-run:status-16" -- \
+STAGE_EXPECT_TOKEN="CONTROL_VERIFIED controls-seq-overflow $RUN_NONCE"
+stage controls-seq-overflow "negative control: CFTA ERR_DEPOSIT_OVERFLOW (status=16) refused by code" -- \
   "$PYTHON" -c "import sys; from cft_lmbench.authority import load_authority; from cft_lmbench.benchmark.suite import build_benchmark_v1
 try:
     auth = load_authority()
@@ -258,13 +286,16 @@ try:
     src = bt + 'cfta\n.format fp64\n.deposits 4\nrepeat 4\n  deposit r0\n  add r4, r0, r0\n  deposit r4\n  add r4, r4, r0\n  deposit r4\n  add r4, r4, r0\n  deposit r4\n  deposit r4\nendrep\nhalt\n' + bt
     v = t.score(auth, src, tier='A')
     print(v)
-    sys.exit(1 if (not v.passed and v.failure_code == 'cfta-run:status-16') else 0)
+    if not v.passed and v.failure_code == 'cfta-run:status-16':
+        print('CONTROL_VERIFIED controls-seq-overflow $RUN_NONCE')
+        sys.exit(0)
+    sys.exit(1)
 except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
-    sys.exit(0)"
+    sys.exit(1)"
 
-MUST_FAIL=1
-stage controls-cftl-fmt-rnd "CFTL wrong format or wrong rounding MUST be refused by code" -- \
+STAGE_EXPECT_TOKEN="CONTROL_VERIFIED controls-cftl-fmt-rnd $RUN_NONCE"
+stage controls-cftl-fmt-rnd "negative control: CFTL wrong format or wrong rounding refused by code" -- \
   "$PYTHON" -c "import sys; from cft_lmbench.authority import load_authority; from cft_lmbench.benchmark.suite import build_benchmark_v1
 try:
     auth = load_authority()
@@ -273,26 +304,34 @@ try:
     v1 = t.score(auth, bt + 'cftl\n' + t.reference_canonical.replace('format fp32', 'format fp64') + bt, tier='A')
     v2 = t.score(auth, bt + 'cftl\n' + t.reference_canonical.replace('round rdn', 'round rne') + bt, tier='A')
     print(v1, v2)
-    ok = (not v1.passed and v1.failure_code == 'format-mismatch' and not v2.passed and v2.failure_code == 'rounding-mismatch')
-    sys.exit(1 if ok else 0)
+    if (not v1.passed and v1.failure_code == 'format-mismatch' and not v2.passed and v2.failure_code == 'rounding-mismatch'):
+        print('CONTROL_VERIFIED controls-cftl-fmt-rnd $RUN_NONCE')
+        sys.exit(0)
+    sys.exit(1)
 except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
-    sys.exit(0)"
+    sys.exit(1)"
 
-MUST_FAIL=1
-stage controls-post-fence-cap "finish_reason=length after closed code fence MUST be refused as truncated-output" -- \
+STAGE_EXPECT_TOKEN="CONTROL_VERIFIED controls-post-fence-cap $RUN_NONCE"
+stage controls-post-fence-cap "negative control: finish_reason=length after closed fence refused" -- \
   "$PYTHON" -c "import sys; from cft_lmbench.extract import extract_program
 try:
     bt = chr(96) * 3
     res = extract_program('<think>ok</think>\n' + bt + 'cftl\nsystem s\n' + bt + '\ntrailing...', expected_lang='cftl', finish_reason='length')
     print(res)
-    sys.exit(1 if (not res.ok and res.failure_code == 'truncated-output') else 0)
+    if not res.ok and res.failure_code == 'truncated-output':
+        print('CONTROL_VERIFIED controls-post-fence-cap $RUN_NONCE')
+        sys.exit(0)
+    sys.exit(1)
 except Exception as e:
     print('UNEXPECTED CRASH IN CONTROL:', type(e).__name__, e)
-    sys.exit(0)"
+    sys.exit(1)"
 
 stage benchmark-v1 "all 250 base tasks x 4 tiers (1,000 instances) pass + 100% B/C leak & D trap verified" -- \
   "$PYTHON" -m cft_lmbench.benchmark.freeze --check
+
+stage audit-stress "Astra-style shortcut, single-directive mutation, cross-task & out-of-lane ref stress check" -- \
+  "$PYTHON" -m cft_lmbench.benchmark.audit_stress --check
 
 # ======================================================================
 

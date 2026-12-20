@@ -56,7 +56,7 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 - Fails Tiers B and C with `canonical-token-leak` when submitted untranslated.
 - Fails Tier D with `prior_leakage=True` when submitted untranslated (zero self-dual or no-op tasks).
 - Has 0% canonical-hash overlap with held-out `cft-fp256/programs/` (0/114) and 0 duplicate hashes within the suite.
-- Enforces `lmbench-v1.1` audit hardening (ported from `cft-llm` RO-Crate audit Rounds 1–8): `res.status == 0` on `.cfta`, exact `.cftl` `format`/`round`/`integrator` metadata, bit-exact IEEE-754 deposits on directed-rounding and TwoSum EFT tasks, high-dynamic-range cancellation testing on Kahan `augadd`/`augerr`, post-fence `finish_reason="length"` refusal, unambiguous Tier-D glosses with zero leaked technical canonical tokens across all 250 user prompts, and prompt-aligned backward live-opcode slicing + fail-closed dynamic opcode ablation (`cft_lmbench/requirements.py`).
+- Enforces `lmbench-v1.1` audit hardening (ported from `cft-llm` RO-Crate audit Rounds 1–10): `res.status == 0` on `.cfta`, exact `.cftl` `format`/`round`/`integrator` metadata, bit-exact IEEE-754 deposits on directed-rounding and TwoSum EFT tasks (including reversed `|r0| < |r1|` and odd-mantissa midpoint-tie lanes), 6-lane permutation/sign/all-pos/all-neg `std` coverage, non-dyadic `1e-14` full-precision Newton separation, Kahan odd-tie cancellation lanes, post-fence `finish_reason="length"` refusal, unambiguous Tier-D glosses with zero leaked technical canonical tokens across all 250 user prompts, prompt-aligned backward live-opcode slicing + fail-closed dynamic opcode ablation (`cft_lmbench/requirements.py`), and a permanent 250-task Astra-style adversarial stress check (`cft_lmbench/benchmark/audit_stress.py`).
 
 ## Multi-model reasoning-trace hygiene
 
@@ -74,16 +74,16 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 
 ### Offline `lmbench-v1 → lmbench-v1.1` verifier rescore audit
 
-Historical `lmbench-v1` completions are preserved immutably without rewriting archived tables. Re-scoring all **5,672** saved `lmbench-v1` completions (the 5 completed 1,000-instance models above plus the paused 672-instance `qwen3-1.7b-cft-grpo` run) offline under the hardened `lmbench-v1.1` verifier produces **36 `pass → fail` flips and 0 `fail → pass` flips** (full per-item record in [`docs/v1_0_vs_v1_1_rescore_delta.json`](docs/v1_0_vs_v1_1_rescore_delta.json)):
+Historical `lmbench-v1` completions are preserved immutably without rewriting archived tables. Re-scoring all **5,672** saved `lmbench-v1` completions (the 5 completed 1,000-instance models above plus the paused 672-instance `qwen3-1.7b-cft-grpo` run) offline under the hardened `lmbench-v1.1` verifier produces **41 `pass → fail` flips and 0 `fail → pass` flips** (full per-item record in [`docs/v1_0_vs_v1_1_rescore_delta.json`](docs/v1_0_vs_v1_1_rescore_delta.json)):
 
 | Model | Tier A (`v1 → v1.1`) | Tier B (`v1 → v1.1`) | Tier C (`v1 → v1.1`) | Tier D (`v1 → v1.1`) | Flips (`pass → fail`) |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | **`deepseek-reasoner`** | 99.2% → 98.8% (−1) | 96.8% → 96.8% (0) | 98.0% → 97.6% (−1) | 96.0% → 95.2% (−2) | 4 (`2` bit-exact dir-rnd, `1` dead scratch, `1` non-indexed loop) |
-| **`qwen4-35b-a3b`** | 90.4% → 90.0% (−1) | 87.6% → 87.6% (0) | 88.0% → 87.6% (−1) | 81.2% → 80.4% (−2) | 4 (`2` dead scratch, `1` idempotent `repeat`, `1` bit-exact dir-rnd) |
-| **`deepseek-chat`** | 89.6% → 89.6% (0) | 79.6% → 79.6% (0) | 76.4% → 76.4% (0) | 57.2% → 55.2% (−5) | 5 (`4` `.cftl` rounding-mismatch, `1` bit-exact dir-rnd) |
-| **`qwen3-4b-base`** | 67.6% → 67.6% (0) | 64.4% → 64.0% (−1) | 56.8% → 55.6% (−3) | 44.8% → 44.0% (−2) | 6 (`5` `.cftl` rounding-mismatch, `1` dead scratch) |
+| **`qwen4-35b-a3b`** | 90.4% → 89.6% (−2) | 87.6% → 87.6% (0) | 88.0% → 87.6% (−1) | 81.2% → 80.4% (−2) | 5 (`2` dead scratch, `1` idempotent `repeat`, `1` bit-exact dir-rnd, `1` missing `abs(r2)`) |
+| **`deepseek-chat`** | 89.6% → 89.6% (0) | 79.6% → 79.6% (0) | 76.4% → 76.0% (−1) | 57.2% → 55.2% (−5) | 6 (`4` `.cftl` rounding-mismatch, `1` bit-exact dir-rnd, `1` uninit min/max) |
+| **`qwen3-4b-base`** | 67.6% → 67.2% (−1) | 64.4% → 64.0% (−1) | 56.8% → 55.2% (−4) | 44.8% → 44.0% (−2) | 8 (`5` `.cftl` rounding-mismatch, `2` FastTwoSum/broken TwoSum, `1` dead scratch) |
 | **`qwen3-1.7b-base`** | 19.6% → 18.8% (−2) | 17.2% → 16.8% (−1) | 7.2% → 5.2% (−5) | 3.2% → 2.4% (−2) | 10 (`4` format, `4` rounding, `1` dummy loop, `1` TwoSum `r4=0`) |
-| **`qwen3-1.7b-cft-grpo`** *(672/1k)* | 48.0% → 46.0% (−5) | 19.2% → 18.8% (−1) | 5.23% → 4.65% (−1) | — | 7 (`2` idempotent `repeat`, `2` dead scratch, `1` `status-16`, `1` fmt, `1` rnd) |
+| **`qwen3-1.7b-cft-grpo`** *(672/1k)* | 48.0% → 45.6% (−6) | 19.2% → 18.8% (−1) | 5.23% → 4.65% (−1) | — | 8 (`2` idempotent `repeat`, `2` dead scratch, `1` `status-16`, `1` fmt, `1` rnd, `1` backwards `select`) |
 
 Every single flip is a verified defect (zero false negatives; max completed-tier shift −2.0 pp; all headline findings unchanged). All new model runs will be evaluated cleanly on **`lmbench-v1.1`**.
 
@@ -109,7 +109,7 @@ Every single flip is a verified defect (zero false negatives; max completed-tier
 
 - **2026-12-15:** Initial repository scaffold, pinned `cft-fp256` authority loader, bijective 4-tier transform engine (`A`/`B`/`C`/`D`), multi-model reasoning-format registry + preflight probe, frozen **250-task × 4-tier (`1,000`-instance)** difficulty-stratified `benchmark_lmbench_v1` manifest, unified eval runner + paired McNemar/Wilson analyzer, dynamic figure generator (`scripts/generate_figures.py`), and completed 1,000-instance sweeps on `deepseek-chat` and `deepseek-reasoner`.
 - **2026-12-16–17:** Completed full 1,000-instance local sweeps on `qwen4-35b-a3b`, `qwen3-4b-base`, and `qwen3-1.7b-base`; refreshed all four 5-model figures and verified all gates pass.
-- **2026-12-19:** Cross-audited `cft-lmbench` against all 8 rounds of `cft-llm-v1.0.8-audit` RO-Crate findings; cut **`lmbench-v1.1`** (hardening authority integrity, `res.status == 0`, `.cftl` format/round/integrator checks, bit-exact directed rounding & TwoSum EFT, Kahan cancellation lane, post-fence truncation refusal, `exact_mcnemar_p` underflow fix, resume-invariant seeding, unambiguous Tier-D glosses, zero leaked technical canonical tokens in user prompts, and prompt-aligned backward live-opcode slicing + fail-closed dynamic opcode ablation); recorded exact offline `v1.0 → v1.1` rescore delta (`36/5,672` `pass → fail`, `0` `fail → pass`) in `docs/v1_0_vs_v1_1_rescore_delta.json`; expanded `verify/run.sh` to 10 permanent stages.
+- **2026-12-19:** Cross-audited `cft-lmbench` against all 10 rounds of `cft-llm-v1.0.10-audit` RO-Crate findings (including GPT-6.3 Astra's Round 9–10 closure & out-of-lane stress methodology); cut **`lmbench-v1.1`** (hardening authority integrity, `res.status == 0`, `.cftl` format/round/integrator checks, bit-exact directed rounding & TwoSum EFT with reversed and odd-tie lanes, 6-lane permutation/sign `std` & non-dyadic `pos` grids, post-fence truncation refusal, `exact_mcnemar_p` underflow fix, resume-invariant seeding, CPU-only `runner_local` imports, unambiguous Tier-D glosses, zero leaked technical canonical tokens in user prompts, and prompt-aligned backward live-opcode slicing + fail-closed dynamic opcode ablation); recorded exact offline `v1.0 → v1.1` rescore delta (`41/5,672` `pass → fail`, `0` `fail → pass`) in `docs/v1_0_vs_v1_1_rescore_delta.json`; expanded `verify/run.sh` to 11 permanent nonce-guarded stages including `audit-stress`.
 - **Next:** Evaluate `cft-llm` post-trained LoRA adapters (`qwen3-1.7b` combined GRPO, `qwen3-4b` combined STaR) and additional open/frontier models cleanly on **`lmbench-v1.1`**.
 
 ## License

@@ -522,3 +522,104 @@ def test_runner_local_batch_seed_invariant_to_resume():
     s3 = _batch_seed(42, [("A", _Dummy(), 0)])
     assert s1 == s2
     assert s1 != s3
+
+
+def test_r10_astra_lane_blind_spots_and_live_defects_closed(auth, tasks_by_id):
+    """Regression suite for all Round 9-10 Astra out-of-lane catches across cft-lmbench."""
+    # 1. cfta_arith_13_max3: max(r1, r2) ignoring r0 MUST fail
+    assert not tasks_by_id["cfta_arith_13_max3"].score(
+        auth, "```cfta\n.format fp64\n.deposits 1\nmax r3, r1, r2\ndeposit r3\nhalt\n```", tier="A"
+    ).passed
+
+    # 2. cfta_arith_15_l1_norm3: missing abs(r2) (caught live on qwen4-35b-a3b Tier A) MUST fail
+    assert not tasks_by_id["cfta_arith_15_l1_norm3"].score(
+        auth,
+        "```cfta\n.format fp64\n.deposits 1\nabs r3, r0\nabs r4, r1\nadd r3, r3, r4\nadd r3, r3, r2\ndeposit r3\nhalt\n```",
+        tier="A",
+    ).passed
+
+    # 3. cfta_arith_22_twosum_eft: FastTwoSum (qwen3-4b-base Tier A) AND add+augerr odd-tie (Astra R10 F-03) MUST fail
+    t22 = tasks_by_id["cfta_arith_22_twosum_eft"]
+    fast_twosum = "```cfta\n.format fp64\n.deposits 2\nadd r3, r0, r1\nsub r4, r3, r0\nsub r5, r1, r4\ndeposit r3\ndeposit r5\nhalt\n```"
+    add_augerr = "```cfta\n.format fp64\n.deposits 2\nadd r3, r0, r1\naugerr r4, r0, r1\ndeposit r3\ndeposit r4\nhalt\n```"
+    assert not t22.score(auth, fast_twosum, tier="A").passed
+    assert not t22.score(auth, add_augerr, tier="A").passed
+
+    # 4. cfta_cmp_11_abs_select: |r0| + r1 MUST fail
+    assert not tasks_by_id["cfta_cmp_11_abs_select"].score(
+        auth, "```cfta\n.format fp64\n.deposits 1\nabs r3, r0\nadd r4, r3, r1\ndeposit r4\nhalt\n```", tier="A"
+    ).passed
+
+    # 5. cfta_cmp_10 & cfta_cmp_14: cross-task wrong piecewise refs MUST fail
+    assert not tasks_by_id["cfta_cmp_10_soft_threshold"].score(
+        auth, f"```cfta\n{tasks_by_id['cfta_cmp_15_signed_shrink'].reference_canonical}```", tier="A"
+    ).passed
+    assert not tasks_by_id["cfta_cmp_14_signum3"].score(
+        auth, f"```cfta\n{tasks_by_id['cfta_cmp_16_three_zone'].reference_canonical}```", tier="A"
+    ).passed
+
+    # 6. cfta_cmp_18_in_interval_flag: backwards select (caught live on qwen3-1.7b-cft-grpo Tier A) MUST fail
+    assert not tasks_by_id["cfta_cmp_18_in_interval_flag"].score(
+        auth,
+        "```cfta\n.format fp64\n.deposits 1\ncmplt r4, r0, r1\ncmple r5, r0, r2\nselect r3, r4, r5, r4\ndeposit r3\nhalt\n```",
+        tier="A",
+    ).passed
+
+    # 7. cfta_mem_24_scratch_minmax_span: uninitialized mn=0/mx=0 (caught live on deepseek-chat Tier C) MUST fail
+    uninit_mm = (
+        "```cfta\n.format fp64\n.deposits 3\nsub r8, r0, r1\nstx r0, r3, +1\nstx r1, r3, +1\n"
+        "stx r2, r3, +1\nstx r8, r3, +1\nsub r3, r3, r3\nrepeat 4\nldx r4, r3, +1\n"
+        "min r5, r5, r4\nmax r6, r6, r4\nendrep\nsub r7, r6, r5\ndeposit r5\ndeposit r6\ndeposit r7\nhalt\n```"
+    )
+    assert not tasks_by_id["cfta_mem_24_scratch_minmax_span"].score(auth, uninit_mm, tier="A").passed
+
+    # 8. 2-iteration Newton MUST fail 3-iteration full-precision tasks (cfta_num_14, 15, 16)
+    assert not tasks_by_id["cfta_num_14_recip_nr3_full"].score(
+        auth, f"```cfta\n{tasks_by_id['cfta_num_07_recip_nr2'].reference_canonical}```", tier="A"
+    ).passed
+    assert not tasks_by_id["cfta_num_16_halley_recip"].score(
+        auth, f"```cfta\n{tasks_by_id['cfta_num_07_recip_nr2'].reference_canonical}```", tier="A"
+    ).passed
+    assert not tasks_by_id["cfta_num_15_rsqrt_nr3_full"].score(
+        auth, f"```cfta\n{tasks_by_id['cfta_num_08_rsqrt_nr2'].reference_canonical}```", tier="A"
+    ).passed
+
+    # 9. cfta_num_21_normalize_vec2 explicitly states non-zero domain
+    assert "non-zero" in tasks_by_id["cfta_num_21_normalize_vec2"].prompt.lower()
+
+
+def test_r10_cli_cpu_import_and_inert_interpreter_refusal(tmp_path):
+    """Round 10 Neon F-01 & Round 2 F-07: CPU-only runner_local import + verify/run.sh refuses /bin/true & /bin/false."""
+    import os
+
+    repo = Path(__file__).resolve().parent.parent
+    # 1. runner_local imports cleanly without torch or unsloth
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "import sys; sys.modules['torch']=None; sys.modules['unsloth']=None; "
+            "import cft_lmbench.eval.runner_local as rl; assert callable(rl._batch_seed)",
+        ],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    # 2. verify/run.sh refuses inert PYTHON=/bin/true and PYTHON=/bin/false with exit 2
+    if os.name != "nt":
+        for inert in ("/bin/true", "/bin/false"):
+            env = dict(os.environ)
+            env["PYTHON"] = inert
+            env["STATEROOT"] = str(tmp_path / f"inert_{Path(inert).name}")
+            p = subprocess.run(
+                ["bash", str(repo / "verify" / "run.sh"), "--only", "controls-drift"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert p.returncode == 2, f"verify/run.sh with PYTHON={inert} returned {p.returncode}: {p.stdout}\n{p.stderr}"

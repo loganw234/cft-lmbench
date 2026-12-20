@@ -12,6 +12,9 @@ def build_tasks() -> list[CftaTaskSpec]:
         (Fraction(3), Fraction(5), Fraction(2)),
         (Fraction(-4), Fraction(2), Fraction(7)),
         (Fraction(1, 2), Fraction(-3, 2), Fraction(5, 4)),
+        (Fraction(8), Fraction(2), Fraction(-3)),
+        (Fraction(4), Fraction(3), Fraction(2)),
+        (Fraction(-5), Fraction(-2), Fraction(-7)),
     )
 
     # ---- L1 (6 tasks): static 2-slot stl/ldl + ALU ----
