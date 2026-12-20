@@ -85,9 +85,35 @@ def load_summaries(results_dir: Path) -> list[dict]:
     return summaries
 
 
+def _suite_tag(summaries: list[dict]) -> str:
+    versions = sorted({str(s.get("meta", {}).get("suite_version") or "lmbench-v1.0") for s in summaries})
+    if len(versions) == 1:
+        v = versions[0]
+        return f"{v} archived" if v in ("lmbench-v1", "lmbench-v1.0") else v
+    return "/".join(versions)
+
+
+def _active_tiers(summaries: list[dict]) -> list[str]:
+    present = {t for s in summaries for t in s.get("tiers", {}).keys()}
+    order = ("A", "A+", "B", "C", "D")
+    active = [t for t in order if t in present]
+    return active or list(TIERS)
+
+
+def _tier_label(t: str) -> str:
+    return {
+        "A": "Tier A\n(canonical)",
+        "A+": "Tier A+\n(canon+table)",
+        "B": "Tier B\n(opaque-names)",
+        "C": "Tier C\n(opaque-tokens)",
+        "D": "Tier D\n(permuted)",
+    }.get(t, f"Tier {t}")
+
+
 def plot_tier_profiles(summaries: list[dict], out_path: Path) -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 5.6), sharey=True)
-    x = np.arange(len(TIERS))
+    active_tiers = _active_tiers(summaries)
+    x = np.arange(len(active_tiers))
 
     for idx, s in enumerate(summaries):
         st = MODEL_STYLES[idx % len(MODEL_STYLES)]
@@ -95,22 +121,25 @@ def plot_tier_profiles(summaries: list[dict], out_path: Path) -> None:
         tiers = s.get("tiers", {})
         ys, lo_err, hi_err = [], [], []
         cftl_y, cfta_y = [], []
-        for t in TIERS:
+        for t in active_tiers:
             ov = tiers.get(t, {}).get("overall", {})
             p = 100.0 * ov.get("pass_rate", np.nan)
             lo = 100.0 * ov.get("ci95_lo", np.nan)
             hi = 100.0 * ov.get("ci95_hi", np.nan)
             ys.append(p)
-            lo_err.append(max(0.0, p - lo))
-            hi_err.append(max(0.0, hi - p))
+            lo_err.append(max(0.0, p - lo) if np.isfinite(p) and np.isfinite(lo) else 0.0)
+            hi_err.append(max(0.0, hi - p) if np.isfinite(p) and np.isfinite(hi) else 0.0)
             bl = tiers.get(t, {}).get("by_language", {})
             cftl_y.append(100.0 * bl.get("cftl", {}).get("pass_rate", np.nan))
             cfta_y.append(100.0 * bl.get("cfta", {}).get("pass_rate", np.nan))
 
+        first_t, last_t = active_tiers[0], active_tiers[-1]
+        a_str = f"{ys[0]:.1f}%" if np.isfinite(ys[0]) else "n/a"
+        d_str = f"{ys[-1]:.1f}%" if np.isfinite(ys[-1]) else "n/a"
         ax1.errorbar(
             x, ys, yerr=[lo_err, hi_err],
             color=st["color"], marker=st["marker"], lw=2.2, ms=6.5, capsize=3.5, capthick=1.1,
-            label=f"{label}  (A:{ys[0]:.1f}% → D:{ys[3]:.1f}%)",
+            label=f"{label}  ({first_t}:{a_str} → {last_t}:{d_str})",
         )
 
         ax2.plot(x, cftl_y, color=st["color"], marker=st["marker"], lw=2.0, ms=5.5, ls="-")
@@ -119,14 +148,13 @@ def plot_tier_profiles(summaries: list[dict], out_path: Path) -> None:
     ax1.set_title("Overall Pass@1 Across Semantic-Shift Tiers (95% Wilson CI)")
     ax1.set_ylabel("Pass@1 (%)")
     ax1.set_xticks(x)
-    ax1.set_xticklabels(TIER_LABELS)
+    ax1.set_xticklabels([_tier_label(t) for t in active_tiers])
     ax1.set_ylim(-2, 108)
 
     ax2.set_title("Declarative (.cftl, solid) vs. Assembly (.cfta, dashed)")
     ax2.set_xticks(x)
-    ax2.set_xticklabels(TIER_LABELS)
+    ax2.set_xticklabels([_tier_label(t) for t in active_tiers])
 
-    # Clean bottom legends outside plot axes so lower-tier curves are never obscured.
     ax1.legend(
         loc="upper center",
         bbox_to_anchor=(0.5, -0.17),
@@ -157,18 +185,26 @@ def plot_tier_profiles(summaries: list[dict], out_path: Path) -> None:
         columnspacing=1.1,
     )
 
-    n_tasks = summaries[0]["tiers"]["A"]["overall"]["n"] if summaries else 0
-    fig.suptitle(f"cft-lmbench v1 — Four-Tier Semantic-Shift Profiles (N = {n_tasks} paired tasks/tier)",
-                 fontsize=13, fontweight="bold", y=0.97)
+    n_tasks = 0
+    for s in summaries:
+        for t in active_tiers:
+            n_val = s.get("tiers", {}).get(t, {}).get("overall", {}).get("n", 0)
+            if n_val:
+                n_tasks = max(n_tasks, int(n_val))
+    fig.suptitle(
+        f"cft-lmbench ({_suite_tag(summaries)}) — Semantic-Shift Profiles (N = {n_tasks} paired tasks/tier)",
+        fontsize=13, fontweight="bold", y=0.97,
+    )
     fig.subplots_adjust(left=0.06, right=0.98, top=0.87, bottom=0.28, wspace=0.08)
     fig.savefig(out_path)
     plt.close(fig)
 
 
 def plot_difficulty_heatmaps(summaries: list[dict], out_path: Path) -> None:
+    active_tiers = _active_tiers(summaries)
     n_models = len(summaries)
     if n_models <= 3:
-        nrows, ncols = 1, n_models
+        nrows, ncols = 1, max(1, n_models)
         fig, axes = plt.subplots(nrows, ncols, figsize=(4.9 * ncols + 1.0, 4.4), squeeze=False)
     else:
         ncols = 3
@@ -177,23 +213,21 @@ def plot_difficulty_heatmaps(summaries: list[dict], out_path: Path) -> None:
 
     im = None
     flat_axes = axes.ravel()
-    used_axes = []
     for idx, s in enumerate(summaries):
         ax = flat_axes[idx]
-        used_axes.append(ax)
-        mat = np.full((len(DIFFS), len(TIERS)), np.nan)
-        counts = [["" for _ in TIERS] for _ in DIFFS]
+        mat = np.full((len(DIFFS), len(active_tiers)), np.nan)
+        counts = [["" for _ in active_tiers] for _ in DIFFS]
         tiers = s.get("tiers", {})
         for r, d in enumerate(DIFFS):
-            for c, t in enumerate(TIERS):
+            for c, t in enumerate(active_tiers):
                 dinfo = tiers.get(t, {}).get("by_difficulty", {}).get(d)
                 if dinfo and dinfo.get("n", 0) > 0:
                     mat[r, c] = 100.0 * dinfo["pass_rate"]
                     counts[r][c] = f"{mat[r, c]:.1f}%\n({dinfo['passed']}/{dinfo['n']})"
 
         im = ax.imshow(mat, cmap="YlGnBu", vmin=0, vmax=100, aspect="auto")
-        ax.set_xticks(np.arange(len(TIERS)))
-        ax.set_xticklabels([f"Tier {t}" for t in TIERS])
+        ax.set_xticks(np.arange(len(active_tiers)))
+        ax.set_xticklabels([f"Tier {t}" for t in active_tiers])
         ax.set_yticks(np.arange(len(DIFFS)))
         ax.set_yticklabels(DIFFS)
         ax.set_title(s["model"])
@@ -201,7 +235,7 @@ def plot_difficulty_heatmaps(summaries: list[dict], out_path: Path) -> None:
         if idx % ncols == 0:
             ax.set_ylabel("Difficulty Stratum")
         for r in range(len(DIFFS)):
-            for c in range(len(TIERS)):
+            for c in range(len(active_tiers)):
                 val = mat[r, c]
                 if np.isfinite(val):
                     txt_color = "#ffffff" if val >= 62.0 else "#111827"
@@ -211,8 +245,10 @@ def plot_difficulty_heatmaps(summaries: list[dict], out_path: Path) -> None:
     for idx in range(n_models, len(flat_axes)):
         flat_axes[idx].axis("off")
 
-    fig.suptitle("Difficulty (L1–L4) × Semantic-Shift Tier Pass Rate",
-                 fontsize=13.5, fontweight="bold", y=0.97)
+    fig.suptitle(
+        f"Difficulty (L1–L4) × Semantic-Shift Tier Pass Rate ({_suite_tag(summaries)})",
+        fontsize=13.5, fontweight="bold", y=0.97,
+    )
     fig.subplots_adjust(left=0.06, right=0.90, top=0.89 if nrows > 1 else 0.84,
                         bottom=0.08 if nrows > 1 else 0.12, wspace=0.18, hspace=0.30)
     if im is not None:
@@ -226,12 +262,14 @@ def plot_difficulty_heatmaps(summaries: list[dict], out_path: Path) -> None:
 
 def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 5.7))
+    active_tiers = _active_tiers(summaries)
 
-    # Left: Tier D outcome decomposition (Pass / Pure Prior Leakage / Truncated Thinking / Other Failure)
-    models = [s["model"] for s in summaries]
+    # Left: Tier D outcome decomposition (only models with Tier D evaluated)
+    td_summaries = [s for s in summaries if s.get("tiers", {}).get("D", {}).get("overall", {}).get("n", 0) > 0]
+    models = [s["model"] for s in td_summaries]
     y_pos = np.arange(len(models))
     pass_pct, prior_pct, trunc_pct, other_pct = [], [], [], []
-    for s in summaries:
+    for s in td_summaries:
         ov = s.get("tiers", {}).get("D", {}).get("overall", {})
         n = max(1, ov.get("n", 1))
         p = 100.0 * ov.get("passed", 0) / n
@@ -243,51 +281,53 @@ def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
         trunc_pct.append(tr)
         other_pct.append(ot)
 
-    pass_a = np.array(pass_pct)
-    prior_a = np.array(prior_pct)
-    trunc_a = np.array(trunc_pct)
-    other_a = np.array(other_pct)
+    if len(td_summaries) > 0:
+        pass_a = np.array(pass_pct)
+        prior_a = np.array(prior_pct)
+        trunc_a = np.array(trunc_pct)
+        other_a = np.array(other_pct)
 
-    bar_h = 0.56
-    ax1.barh(y_pos, pass_a, height=bar_h, color="#2d6a4f", label="Passed Tier D (obeyed permuted spec)")
-    ax1.barh(y_pos, prior_a, left=pass_a, height=bar_h, color="#c84b31",
-             label="Pure prior leakage (valid Tier-A code)")
-    ax1.barh(y_pos, trunc_a, left=pass_a + prior_a, height=bar_h, color="#d97706",
-             label="Truncated thinking (budget exhaustion)")
-    ax1.barh(y_pos, other_a, left=pass_a + prior_a + trunc_a, height=bar_h, color="#94a3b8",
-             label="Other failure (partial swap / syntax / math)")
+        bar_h = 0.56
+        ax1.barh(y_pos, pass_a, height=bar_h, color="#2d6a4f", label="Passed Tier D (obeyed permuted spec)")
+        ax1.barh(y_pos, prior_a, left=pass_a, height=bar_h, color="#c84b31",
+                 label="Pure prior leakage (valid Tier-A code)")
+        ax1.barh(y_pos, trunc_a, left=pass_a + prior_a, height=bar_h, color="#d97706",
+                 label="Truncated (thinking + output budget exhaustion)")
+        ax1.barh(y_pos, other_a, left=pass_a + prior_a + trunc_a, height=bar_h, color="#94a3b8",
+                 label="Other failure (partial swap / syntax / math)")
 
-    for i, (p, pl, tr, ot) in enumerate(zip(pass_a, prior_a, trunc_a, other_a)):
-        if p >= 9:
-            ax1.text(p / 2, i, f"{p:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.6)
-        if pl >= 7:
-            ax1.text(p + pl / 2, i, f"{pl:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.6)
-        if tr >= 7:
-            ax1.text(p + pl + tr / 2, i, f"{tr:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.6)
-        if ot >= 7:
-            ax1.text(p + pl + tr + ot / 2, i, f"{ot:.1f}%", ha="center", va="center", color="#111827", fontweight="bold", fontsize=8.6)
+        for i, (p, pl, tr, ot) in enumerate(zip(pass_a, prior_a, trunc_a, other_a)):
+            if p >= 9:
+                ax1.text(p / 2, i, f"{p:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.6)
+            if pl >= 7:
+                ax1.text(p + pl / 2, i, f"{pl:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.6)
+            if tr >= 7:
+                ax1.text(p + pl + tr / 2, i, f"{tr:.1f}%", ha="center", va="center", color="#ffffff", fontweight="bold", fontsize=8.6)
+            if ot >= 7:
+                ax1.text(p + pl + tr + ot / 2, i, f"{ot:.1f}%", ha="center", va="center", color="#111827", fontweight="bold", fontsize=8.6)
 
-    ax1.set_yticks(y_pos)
-    ax1.set_yticklabels(models)
-    ax1.invert_yaxis()
+        ax1.set_yticks(y_pos)
+        ax1.set_yticklabels(models)
+        ax1.invert_yaxis()
+        ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=1, fontsize=8.3)
+    else:
+        ax1.text(0.5, 0.5, "No Tier D results", ha="center", va="center", transform=ax1.transAxes)
     ax1.set_xlim(0, 100)
     ax1.set_xlabel("Share of Tier D Tasks (%)")
     ax1.set_title("Tier D (Permuted) Outcome & Failure Mode")
-    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=1, fontsize=8.3)
 
-    # Right: Mean completion & reasoning tokens across Tiers A..D
-    x = np.arange(len(TIERS))
+    # Right: Mean completion tokens across active tiers (API-reported reasoning tokens hatched)
+    x = np.arange(len(active_tiers))
     width = 0.78 / max(1, len(summaries))
     max_tok = 1.0
     for idx, s in enumerate(summaries):
         st = MODEL_STYLES[idx % len(MODEL_STYLES)]
         tiers = s.get("tiers", {})
-        ctoks = [tiers.get(t, {}).get("overall", {}).get("mean_completion_tokens") or 0.0 for t in TIERS]
-        rtoks = [tiers.get(t, {}).get("overall", {}).get("mean_reasoning_tokens") for t in TIERS]
+        ctoks = [tiers.get(t, {}).get("overall", {}).get("mean_completion_tokens") or 0.0 for t in active_tiers]
+        rtoks = [tiers.get(t, {}).get("overall", {}).get("mean_reasoning_tokens") for t in active_tiers]
         max_tok = max(max_tok, max(ctoks) if ctoks else 1.0)
         offset = (idx - (len(summaries) - 1) / 2.0) * width
         bars = ax2.bar(x + offset, ctoks, width=width * 0.90, color=st["color"], alpha=0.88, label=s["model"])
-        # Overlay reasoning portion if present
         if any(r is not None for r in rtoks):
             rvals = [r or 0.0 for r in rtoks]
             ax2.bar(x + offset, rvals, width=width * 0.90, color="none", edgecolor="#ffffff", hatch="///", linewidth=0.5)
@@ -306,9 +346,9 @@ def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
                 )
 
     ax2.set_xticks(x)
-    ax2.set_xticklabels([f"Tier {t}" for t in TIERS])
+    ax2.set_xticklabels([f"Tier {t}" for t in active_tiers])
     ax2.set_ylabel("Mean Completion Tokens / Task")
-    ax2.set_title("Test-Time Token Cost Across Tiers (Hatched = Reasoning)")
+    ax2.set_title("Test-Time Token Cost (Hatched = API-Reported Reasoning)")
     ax2.set_ylim(0, max_tok * 1.24)
     ax2.legend(
         loc="upper center",
@@ -317,18 +357,20 @@ def plot_tier_d_trap_and_tokens(summaries: list[dict], out_path: Path) -> None:
         fontsize=8.4,
     )
 
-    fig.suptitle("The False-Prior Trap: Accuracy Decomposition & Thinking-Compute Tax",
-                 fontsize=13, fontweight="bold", y=0.97)
+    fig.suptitle(
+        f"The False-Prior Trap: Accuracy Decomposition & Thinking-Compute Tax ({_suite_tag(summaries)})",
+        fontsize=13, fontweight="bold", y=0.97,
+    )
     fig.subplots_adjust(left=0.14, right=0.97, top=0.86, bottom=0.29, wspace=0.22)
     fig.savefig(out_path)
     plt.close(fig)
 
 
 def plot_family_breakdown(summaries: list[dict], out_path: Path) -> None:
-    # Collect ordered families (cftl first, then cfta)
     fam_set = set()
     for s in summaries:
-        fam_set.update(s.get("tiers", {}).get("A", {}).get("by_family", {}).keys())
+        for t in ("A", "D", "B", "C", "A+"):
+            fam_set.update(s.get("tiers", {}).get(t, {}).get("by_family", {}).keys())
     families = sorted(fam_set, key=lambda f: (0 if f.startswith("cftl") else 1, f))
 
     fig, ax = plt.subplots(figsize=(11.2, 6.2))
@@ -349,7 +391,6 @@ def plot_family_breakdown(summaries: list[dict], out_path: Path) -> None:
         ax.scatter(a_vals, yi, color=st["color"], marker="o", s=54, zorder=4)
         ax.scatter(d_vals, yi, color="#ffffff", edgecolor=st["color"], marker="D", s=50, lw=1.8, zorder=5)
 
-    # Separator between .cftl and .cfta families
     n_cftl = sum(1 for f in families if f.startswith("cftl"))
     if 0 < n_cftl < len(families):
         ax.axhline(n_cftl - 0.5, color="#64748b", ls=":", lw=1.1)
@@ -359,7 +400,7 @@ def plot_family_breakdown(summaries: list[dict], out_path: Path) -> None:
     ax.invert_yaxis()
     ax.set_xlim(-2, 105)
     ax.set_xlabel("Pass@1 (%)")
-    ax.set_title("Per-Family Semantic-Shift Drop: Tier A (filled circle) → Tier D (open diamond)")
+    ax.set_title(f"Per-Family Semantic-Shift Drop ({_suite_tag(summaries)}): Tier A (circle) → Tier D (diamond)")
 
     from matplotlib.lines import Line2D
     marker_handles = [
@@ -390,32 +431,26 @@ def plot_mechanistic_friction_and_slips(
 ) -> None:
     """3-panel mechanistic figure: Tier-D decomposition, single-op slip pairs, and Tier B/C self-catch."""
     fig, (ax1, ax2, ax3) = plt.subplots(
-        1, 3, figsize=(17.2, 5.5), gridspec_kw={"width_ratios": [1.18, 0.92, 1.15]}
+        1, 3, figsize=(17.6, 5.6), gridspec_kw={"width_ratios": [1.18, 0.94, 1.16]}
     )
 
     models_m = mech_data.get("models", {})
     models_f = friction_data.get("models", {})
+    scoring_ver = str(mech_data.get("scoring_version") or "lmbench-v1.2")
+    total_rows = int(mech_data.get("total_rows_analyzed") or 0)
 
-    # --- Panel A: Tier-D Outcome & Prior-Interference Decomposition (5 full Tier-D models) ---
-    td_order = [
-        m
-        for m in (
-            "deepseek-reasoner",
-            "qwen4-35b-a3b-local",
-            "deepseek-chat",
-            "qwen3-4b-base",
-            "qwen3-1.7b-base",
-        )
-        if m in models_m and models_m[m].get("tier_d_prior_decomposition", {}).get("n", 0) > 0
-    ]
-    short_names = {
-        "deepseek-reasoner": "DeepSeek-R1",
-        "qwen4-35b-a3b-local": "Qwen3.5-35B",
-        "deepseek-chat": "DeepSeek-Chat",
-        "qwen3-4b-base": "Qwen3-4B",
-        "qwen3-1.7b-base": "Qwen3-1.7B",
-        "qwen3-1.7b-cft-grpo": "Qwen3-1.7B\n(CFT-GRPO)",
-    }
+    # Dynamic canonical model ordering (zero hardcoded model aliases, A3-09 / A4-01)
+    td_order = sorted(
+        [
+            m
+            for m, mdata in models_m.items()
+            if mdata.get("tier_d_prior_decomposition", {}).get("n", 0) > 0
+            and "D" in mdata.get("failure_buckets_by_tier", {})
+        ],
+        key=lambda m: models_m[m]["tier_d_prior_decomposition"].get("passed", 0)
+        / max(1, models_m[m]["tier_d_prior_decomposition"].get("n", 1)),
+        reverse=True,
+    )
 
     y1 = np.arange(len(td_order))
     seg_defs = [
@@ -423,154 +458,185 @@ def plot_mechanistic_friction_and_slips(
         ("Pure Prior Leak", "#c84b31"),
         ("Single-Op Slip", "#f59e0b"),
         ("Truncated Think", "#7c3aed"),
+        ("Truncated Out", "#c084fc"),
         ("Other Failure", "#94a3b8"),
     ]
     stacks: dict[str, list[float]] = {k: [] for k, _ in seg_defs}
+    td_ns: list[int] = []
     for m in td_order:
         b = models_m[m]["failure_buckets_by_tier"]["D"]
-        n = float(sum(b.values()) or 1)
+        n_int = int(sum(b.values()) or 1)
+        td_ns.append(n_int)
+        n = float(n_int)
         passed = b.get("passed", 0)
         pure = b.get("pure_prior_leakage", 0)
         slip = b.get("partial_prior_slip", 0)
-        trunc = b.get("truncated_thinking", 0)
-        other = int(n) - passed - pure - slip - trunc
+        trunc_t = b.get("truncated_thinking", 0)
+        trunc_o = b.get("truncated_output", 0)
+        other = max(0, n_int - passed - pure - slip - trunc_t - trunc_o)
         stacks["Passed"].append(100.0 * passed / n)
         stacks["Pure Prior Leak"].append(100.0 * pure / n)
         stacks["Single-Op Slip"].append(100.0 * slip / n)
-        stacks["Truncated Think"].append(100.0 * trunc / n)
+        stacks["Truncated Think"].append(100.0 * trunc_t / n)
+        stacks["Truncated Out"].append(100.0 * trunc_o / n)
         stacks["Other Failure"].append(100.0 * other / n)
 
-    left = np.zeros(len(td_order))
-    for label, color in seg_defs:
-        vals = np.array(stacks[label])
-        ax1.barh(y1, vals, left=left, height=0.58, color=color, edgecolor="#ffffff", lw=0.7, label=label)
-        left += vals
+    if len(td_order) > 0:
+        left = np.zeros(len(td_order))
+        for label, color in seg_defs:
+            vals = np.array(stacks[label])
+            ax1.barh(y1, vals, left=left, height=0.58, color=color, edgecolor="#ffffff", lw=0.7, label=label)
+            left += vals
 
-    for idx, m in enumerate(td_order):
-        td = models_m[m]["tier_d_prior_decomposition"]
-        comb = td["combined_prior_attributed"]
-        if comb >= 15:
-            pct = 100.0 * td["combined_share_of_failures"]
-            ax1.text(
-                stacks["Passed"][idx] + (stacks["Pure Prior Leak"][idx] + stacks["Single-Op Slip"][idx]) / 2.0,
-                idx,
-                f"{comb}\n({pct:.0f}% fail)",
-                ha="center",
-                va="center",
-                fontsize=7.6,
-                color="#ffffff",
-                fontweight="bold",
-            )
-        elif m == "qwen4-35b-a3b-local":
-            trunc = models_m[m]["failure_buckets_by_tier"]["D"].get("truncated_thinking", 0)
-            pct_t = 100.0 * trunc / max(1, td["failed"])
-            ax1.text(
-                stacks["Passed"][idx]
-                + stacks["Pure Prior Leak"][idx]
-                + stacks["Single-Op Slip"][idx]
-                + stacks["Truncated Think"][idx] / 2.0,
-                idx,
-                f"{trunc}\n({pct_t:.0f}%)",
-                ha="center",
-                va="center",
-                fontsize=7.4,
-                color="#ffffff",
-                fontweight="bold",
-            )
+        for idx, m in enumerate(td_order):
+            td = models_m[m]["tier_d_prior_decomposition"]
+            comb = int(td.get("combined_prior_attributed", 0))
+            prior_width = stacks["Pure Prior Leak"][idx] + stacks["Single-Op Slip"][idx]
+            if comb >= 15 and prior_width >= 10.0:
+                pct = 100.0 * td.get("combined_share_of_failures", 0.0)
+                ax1.text(
+                    stacks["Passed"][idx] + prior_width / 2.0,
+                    idx,
+                    f"{comb}\n({pct:.0f}% fail)",
+                    ha="center",
+                    va="center",
+                    fontsize=7.5,
+                    color="#ffffff",
+                    fontweight="bold",
+                )
+            elif stacks["Truncated Think"][idx] >= 12.0:
+                trunc = int(models_m[m]["failure_buckets_by_tier"]["D"].get("truncated_thinking", 0))
+                pct_t = 100.0 * trunc / max(1, int(td.get("failed", 1)))
+                ax1.text(
+                    stacks["Passed"][idx] + prior_width + stacks["Truncated Think"][idx] / 2.0,
+                    idx,
+                    f"{trunc}\n({pct_t:.0f}% fail)",
+                    ha="center",
+                    va="center",
+                    fontsize=7.3,
+                    color="#ffffff",
+                    fontweight="bold",
+                )
 
-    ax1.set_yticks(y1)
-    ax1.set_yticklabels([short_names.get(m, m) for m in td_order])
-    ax1.invert_yaxis()
-    ax1.set_xlim(0, 100)
-    ax1.set_xlabel("Share of Tier-D Tasks (%, N = 250)")
-    ax1.set_title("A. Tier-D Prior Trap Decomposition (v1.1)")
-    ax1.legend(
-        loc="upper center",
-        bbox_to_anchor=(0.5, -0.17),
-        ncol=3,
-        fontsize=7.8,
-        columnspacing=0.8,
-        handlelength=1.1,
-    )
-
-    # --- Panel B: Top Single-Operator Partial Prior Slips Across All Models ---
-    agg_pairs = mech_data.get("aggregate_tier_d_partial_slip_by_pair", {})
-    top_pairs = list(agg_pairs.items())[:9]
-    y2 = np.arange(len(top_pairs))
-    p_labels = [k.replace("<->", " ↔ ") for k, _ in top_pairs]
-    p_vals = [int(v) for _, v in top_pairs]
-    total_slips = sum(int(v) for v in agg_pairs.values())
-
-    bars2 = ax2.barh(y2, p_vals, height=0.62, color="#d97706", edgecolor="#92400e", lw=0.7)
-    for bar, val in zip(bars2, p_vals):
-        ax2.text(
-            val + 0.25,
-            bar.get_y() + bar.get_height() / 2.0,
-            str(val),
-            va="center",
-            ha="left",
-            fontsize=8.6,
-            fontweight="bold",
-            color="#1e293b",
+        ax1.set_yticks(y1)
+        ax1.set_yticklabels(td_order, fontsize=8.8)
+        ax1.invert_yaxis()
+        ax1.legend(
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.17),
+            ncol=3,
+            fontsize=7.6,
+            columnspacing=0.8,
+            handlelength=1.1,
         )
-    ax2.set_yticks(y2)
-    ax2.set_yticklabels(p_labels, fontsize=8.7)
-    ax2.invert_yaxis()
-    ax2.set_xlim(0, max(p_vals or [1]) * 1.22)
+    else:
+        ax1.text(0.5, 0.5, "No Tier D diagnostics", ha="center", va="center", transform=ax1.transAxes)
+
+    n_label = f"N = {td_ns[0]}" if td_ns and len(set(td_ns)) == 1 else (f"N = {min(td_ns)}–{max(td_ns)}" if td_ns else "N = 0")
+    ax1.set_xlim(0, 100)
+    ax1.set_xlabel(f"Share of Tier-D Tasks (%, {n_label})")
+    ax1.set_title(f"A. Tier-D Prior Trap Decomposition ({scoring_ver})")
+
+    # --- Panel B: Top Single-Operator Partial Prior Slips (exact sum via Other bar, A3-09 / A4-17) ---
+    agg_pairs = mech_data.get("aggregate_tier_d_partial_slip_by_pair", {})
+    sorted_pairs = list(agg_pairs.items())
+    total_slips = sum(int(v) for _, v in sorted_pairs)
+    if len(sorted_pairs) > 9:
+        top_pairs = sorted_pairs[:9]
+        other_pairs = sorted_pairs[9:]
+        other_sum = sum(int(v) for _, v in other_pairs)
+        plot_pairs = top_pairs + [(f"Other ({len(other_pairs)} pairs)", other_sum)]
+        bar_colors = ["#d97706"] * len(top_pairs) + ["#94a3b8"]
+    else:
+        plot_pairs = sorted_pairs
+        bar_colors = ["#d97706"] * len(plot_pairs)
+
+    y2 = np.arange(len(plot_pairs))
+    p_labels = [k.replace(" <-> ", " ↔ ").replace("<->", " ↔ ") for k, _ in plot_pairs]
+    p_vals = [int(v) for _, v in plot_pairs]
+
+    if plot_pairs:
+        bars2 = ax2.barh(y2, p_vals, height=0.62, color=bar_colors, edgecolor="#475569", lw=0.6)
+        for bar, val in zip(bars2, p_vals):
+            ax2.text(
+                val + max(p_vals) * 0.025,
+                bar.get_y() + bar.get_height() / 2.0,
+                str(val),
+                va="center",
+                ha="left",
+                fontsize=8.4,
+                fontweight="bold",
+                color="#1e293b",
+            )
+        ax2.set_yticks(y2)
+        ax2.set_yticklabels(p_labels, fontsize=8.4)
+        ax2.invert_yaxis()
+        ax2.set_xlim(0, max(p_vals) * 1.24)
+    else:
+        ax2.text(0.5, 0.5, "No single-op slips", ha="center", va="center", transform=ax2.transAxes)
     ax2.set_xlabel("Single-Op Slip Count (All Models)")
     ax2.set_title(f"B. Single-Op Prior Slips (n = {total_slips})")
 
-    # --- Panel C: In-Trace Canonical Self-Catch Rate (Tiers B & C) ---
-    sc_order = [
-        m
-        for m in (
-            "deepseek-reasoner",
-            "qwen3-4b-base",
-            "qwen4-35b-a3b-local",
-            "qwen3-1.7b-base",
-            "qwen3-1.7b-cft-grpo",
-        )
-        if m in models_f and models_f[m].get("tiers", {}).get("B", {}).get("behavioral", {}).get("canonical_self_catch_rate") is not None
-    ]
+    # --- Panel C: In-Trace Strict Technical Canonical Self-Catch (Tiers B & C, emitted-code only) ---
+    sc_order = []
+    for m, fdata in models_f.items():
+        tb_rate = fdata.get("tiers", {}).get("B", {}).get("behavioral", {}).get("canonical_self_catch_rate")
+        tc_rate = fdata.get("tiers", {}).get("C", {}).get("behavioral", {}).get("canonical_self_catch_rate")
+        if tb_rate is not None or tc_rate is not None:
+            sc_order.append(m)
+    sc_order.sort(
+        key=lambda m: (
+            models_f[m].get("tiers", {}).get("B", {}).get("behavioral", {}).get("canonical_self_catch_rate") or -1.0,
+            models_f[m].get("tiers", {}).get("C", {}).get("behavioral", {}).get("canonical_self_catch_rate") or -1.0,
+        ),
+        reverse=True,
+    )
+
     y3 = np.arange(len(sc_order))
     h3 = 0.34
-    sc_b = [
-        100.0 * models_f[m]["tiers"]["B"]["behavioral"]["canonical_self_catch_rate"]
-        for m in sc_order
-    ]
-    sc_c = [
-        100.0 * models_f[m]["tiers"]["C"]["behavioral"]["canonical_self_catch_rate"]
-        for m in sc_order
-    ]
+    if sc_order:
+        sc_b = [
+            100.0 * r if (r := models_f[m].get("tiers", {}).get("B", {}).get("behavioral", {}).get("canonical_self_catch_rate")) is not None else np.nan
+            for m in sc_order
+        ]
+        sc_c = [
+            100.0 * r if (r := models_f[m].get("tiers", {}).get("C", {}).get("behavioral", {}).get("canonical_self_catch_rate")) is not None else np.nan
+            for m in sc_order
+        ]
+        b_vals = [v if np.isfinite(v) else 0.0 for v in sc_b]
+        c_vals = [v if np.isfinite(v) else 0.0 for v in sc_c]
 
-    b_bars = ax3.barh(y3 - h3 / 2, sc_b, height=h3, color="#1b4965", label="Tier B (opaque-names)")
-    c_bars = ax3.barh(y3 + h3 / 2, sc_c, height=h3, color="#0077b6", alpha=0.82, label="Tier C (opaque-tokens)")
+        b_bars = ax3.barh(y3 - h3 / 2, b_vals, height=h3, color="#1b4965", label="Tier B (opaque-names)")
+        c_bars = ax3.barh(y3 + h3 / 2, c_vals, height=h3, color="#0077b6", alpha=0.82, label="Tier C (opaque-tokens)")
 
-    for bar, val in zip(b_bars, sc_b):
-        ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=8.0, color="#1b4965", fontweight="bold")
-    for bar, val in zip(c_bars, sc_c):
-        ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=8.0, color="#005f8c", fontweight="bold")
+        for bar, val in zip(b_bars, sc_b):
+            if np.isfinite(val):
+                ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=8.0, color="#1b4965", fontweight="bold")
+        for bar, val in zip(c_bars, sc_c):
+            if np.isfinite(val):
+                ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=8.0, color="#005f8c", fontweight="bold")
 
-    # Highlight specialized GRPO collapse vs unspecialized 1.7B parent
-    if "qwen3-1.7b-cft-grpo" in sc_order:
-        g_idx = sc_order.index("qwen3-1.7b-cft-grpo")
-        ax3.axhspan(g_idx - 0.45, g_idx + 0.45, color="#fef2f2", zorder=0)
+        if "qwen3-1.7b-cft-grpo" in sc_order:
+            g_idx = sc_order.index("qwen3-1.7b-cft-grpo")
+            ax3.axhspan(g_idx - 0.45, g_idx + 0.45, color="#fef2f2", zorder=0)
 
-    ax3.set_yticks(y3)
-    ax3.set_yticklabels([short_names.get(m, m) for m in sc_order])
-    ax3.invert_yaxis()
+        ax3.set_yticks(y3)
+        ax3.set_yticklabels(sc_order, fontsize=8.8)
+        ax3.invert_yaxis()
+        ax3.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, fontsize=8.2)
+    else:
+        ax3.text(0.5, 0.5, "No Tier B/C traces", ha="center", va="center", transform=ax3.transAxes)
     ax3.set_xlim(0, 118)
-    ax3.set_xlabel("Clean Output After Canonical Mention in <think> (%)")
+    ax3.set_xlabel("Clean Emitted Code After Tech Mention in <think> (%)")
     ax3.set_title("C. In-Trace Canonical Self-Catch (Tiers B & C)")
-    ax3.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, fontsize=8.2)
 
     fig.suptitle(
-        "Mechanistic Prior-Interference Diagnostics Across 5,672 Hardened v1.1 Completions",
+        f"Mechanistic Prior-Interference Diagnostics Across {total_rows:,} Hardened {scoring_ver} Completions",
         fontsize=12.5,
         fontweight="bold",
         y=0.98,
     )
-    fig.subplots_adjust(left=0.085, right=0.985, top=0.86, bottom=0.23, wspace=0.58)
+    fig.subplots_adjust(left=0.11, right=0.985, top=0.86, bottom=0.23, wspace=0.62)
     fig.savefig(out_path)
     plt.close(fig)
 

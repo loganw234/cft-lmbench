@@ -255,7 +255,7 @@ halt
         difficulty="L2",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program using a 5-iteration loop to evaluate 1 + r0 + r0^2 + r0^3 + r0^4 "
-            "via Horner's rule (start acc=0, repeat 5: acc = acc * r0 + 1.0) and deposit 1 result."
+            "via Horner's rule (start acc=0, for 5 iterations: acc = acc * r0 + 1.0) and deposit 1 result."
         ),
         reference_canonical="""\
 .format   fp64
@@ -278,7 +278,7 @@ halt
         difficulty="L2",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program using a 4-iteration loop to compute r0 - r1 + r0 - r1 + r0 - r1 + r0 - r1 "
-            "by alternating add r0 and sub r1 inside the loop, then deposit 1 result."
+            "by alternating addition of r0 and subtraction of r1 inside the loop, then deposit 1 result."
         ),
         reference_canonical="""\
 .format   fp64
@@ -439,7 +439,7 @@ halt
         family="cfta-loops-recurrence",
         difficulty="L3",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program using a nested loop (outer repeat 3, inner repeat 2): "
+            "Write a 64-bit IEEE 754 CFTA program using a nested loop (outer 3 iterations, inner 2 iterations): "
             "inner loop adds r0 to acc, and after each inner loop outer loop subtracts r1 from acc; deposit final acc (= 6*r0 - 3*r1)."
         ),
         reference_canonical="""\
@@ -464,7 +464,7 @@ halt
         difficulty="L3",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that starts x = r0, best = r0 and repeats 5 times: "
-            "x <- 0.5 * x + r1, best <- max(best, x); deposit final best."
+            "x <- 0.5 * x + r1, best <- maximum(best, x); deposit final best."
         ),
         reference_canonical="""\
 .format   fp64
@@ -670,7 +670,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program starting x = r0, lo = r0, hi = r0 and repeating 5 times: "
-            "x <- r1 - 1.5 * x, lo <- min(lo, x), hi <- max(hi, x); deposit lo then hi (2 deposits)."
+            "x <- r1 - 1.5 * x, lo <- minimum(lo, x), hi <- maximum(hi, x); deposit lo then hi (2 deposits)."
         ),
         reference_canonical="""\
 .format   fp64

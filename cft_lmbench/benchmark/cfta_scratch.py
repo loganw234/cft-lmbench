@@ -50,7 +50,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         difficulty="L1",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program using named scratch slot directives to store r0 and r1, "
-            "load them back, compute max(r0, r1), and deposit 1 result."
+            "load them back, compute maximum(r0, r1), and deposit 1 result."
         ),
         reference_canonical=".format fp64\n.deposits 1\n.slot S0 = 0\n.slot S1 = 1\nstl r0, S0\nstl r1, S1\nldl r3, S0\nldl r4, S1\nmax r5, r3, r4\ndeposit r5\nhalt\n",
         test_lanes=std,
@@ -63,7 +63,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         difficulty="L1",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that stores r1 into slot 3 and r2 into slot 4, "
-            "loads them back, computes min(r1, r2), and deposits 1 result."
+            "loads them back, computes minimum(r1, r2), and deposits 1 result."
         ),
         reference_canonical=".format fp64\n.deposits 1\nstl r1, 3\nstl r2, 4\nldl r3, 3\nldl r4, 4\nmin r5, r3, r4\ndeposit r5\nhalt\n",
         test_lanes=std,
@@ -186,7 +186,7 @@ halt
         difficulty="L2",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that stores r0, r1, r2 into scratch slots 0, 1, 2, "
-            "scans slots 0..2 with an indexed loop to find max(r0, r1, r2), and deposits 1 result."
+            "scans slots 0..2 with an indexed loop to find maximum(r0, r1, r2), and deposits 1 result."
         ),
         reference_canonical="""\
 .format   fp64
@@ -213,7 +213,7 @@ halt
         difficulty="L2",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that stores r0, r1, r2 into scratch slots 0, 1, 2, "
-            "scans slots 0..2 with an indexed loop to find min(r0, r1, r2), and deposits 1 result."
+            "scans slots 0..2 with an indexed loop to find minimum(r0, r1, r2), and deposits 1 result."
         ),
         reference_canonical="""\
 .format   fp64
@@ -380,19 +380,20 @@ halt
         family="cfta-scratch-memory",
         difficulty="L3",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program that stores (r0, r1, r2, 0.0) into scratch slots 0..3, "
+            "Write a 64-bit IEEE 754 CFTA program that stores (r0, r1, r2, 1.0) into scratch slots 0..3, "
             "computes mean = 0.25 * (sum of slots 0..3) in pass 1, then in pass 2 reads slots 0..3, "
             "subtracts mean from each, and deposits all 4 centered values (4 deposits)."
         ),
         reference_canonical="""\
 .format   fp64
 .deposits 4
+.const    ONE  = 1.0
 .const    ZERO = 0.0
 .const    QTR  = 0.25
 stl       r0, 0
 stl       r1, 1
 stl       r2, 2
-add       r7, ZERO, ZERO
+add       r7, ONE, ZERO
 stl       r7, 3
 repeat 4
   ldx     r4, r3, +1
@@ -408,7 +409,7 @@ endrep
 halt
 """,
         test_lanes=std,
-        reference_fn=lambda a, b, c: (lambda m: [a - m, b - m, c - m, -m])((a + b + c) * Fraction(1, 4)),
+        reference_fn=lambda a, b, c: (lambda m: [a - m, b - m, c - m, Fraction(1) - m])((a + b + c + 1) * Fraction(1, 4)),
     ))
 
     T.append(CftaTaskSpec(
@@ -474,7 +475,7 @@ halt
         difficulty="L3",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that stores (r0, r1, r2) into slots 0..2 and weights (1.0, -2.0, 3.0) into slots 4..6, "
-            "computes their dot product r0 - 2*r1 + 3*r2 using an indexed loop (multiplying each pair and accumulating with add), and deposits 1 result."
+            "computes their dot product r0 - 2*r1 + 3*r2 using an indexed loop (multiplying each pair and summing), and deposits 1 result."
         ),
         reference_canonical="""\
 .format   fp64

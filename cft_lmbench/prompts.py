@@ -12,6 +12,7 @@ import hashlib
 
 from .authority import LANGUAGES, TIER_IDS
 from .tiers import (
+    ALL_TIER_IDS,
     CFTA_ALU_OPS,
     CFTA_CTRL_OPS,
     CFTA_DIRECTIVES,
@@ -24,11 +25,12 @@ from .tiers import (
     CFTL_KEYWORDS,
     CFTL_PERMUTED_PAIRS,
     CFTL_ROUNDS,
+    TierSpec,
     canonical_to_surface,
-    get_tier_spec,
+    resolve_tier_spec,
 )
 
-PROMPT_VERSION = "lmbench-v1.1"
+PROMPT_VERSION = "lmbench-v1.2"
 
 # Plain-math meanings for every Tier-D permuted canonical token so the Tier-D table
 # NEVER cross-references another swapped mnemonic (eliminating double-swap ambiguity).
@@ -143,14 +145,14 @@ def _format_mapping_table(pairs: list[tuple[str, str]], col1: str, col2: str) ->
     return "\n".join(lines)
 
 
-def cftl_spec_for_tier(tier: str) -> str:
-    """Return the exact .cftl specification brief for Tier A, B, C, or D."""
-    spec = get_tier_spec(tier, "cftl")
+def cftl_spec_for_tier(tier: str | TierSpec) -> str:
+    """Return the exact .cftl specification brief for Tier A, A+, B, C, D, or a seeded TierSpec."""
+    spec = resolve_tier_spec(tier, "cftl")
     m = dict(spec.forward)
     s = lambda tok: _sym(m, tok)  # noqa: E731
 
-    ex1 = canonical_to_surface(_CANONICAL_CFTL_EX1, spec.tier, "cftl")
-    ex2 = canonical_to_surface(_CANONICAL_CFTL_EX2, spec.tier, "cftl")
+    ex1 = canonical_to_surface(_CANONICAL_CFTL_EX1, spec, "cftl")
+    ex2 = canonical_to_surface(_CANONICAL_CFTL_EX2, spec, "cftl")
 
     tier_header = {
         "A": "Tier A (canonical): standard mathematical and structural names.",
@@ -199,6 +201,7 @@ def cftl_spec_for_tier(tier: str) -> str:
         f"- `{s('step')} {s('rk4')}, h = <expr>` (4th-order Runge-Kutta) | `{s('step')} {s('euler')}, h = <expr>` (forward Euler)",
         f"- `{s('step')} {s('stormer-verlet')}, h = <expr>, q = (<names>), p = (<names>)`",
         f"- `{s('step')} {s('map')}` (for `{s('next')}` maps)",
+        f"- `{s('expansion')} <NAME> ... {s('end')}` (optional reusable expansion block)",
         "",
         "## Operators & Built-ins",
         f"- Arithmetic: `+`, `-`, `*`, `/`, unary `-`, `{s('fma')}(a, b, c)` (= a*b+c in one rounding), `{s('sqrt')}(a)`",
@@ -254,14 +257,14 @@ def cftl_spec_for_tier(tier: str) -> str:
     return "\n".join(sections) + "\n"
 
 
-def cfta_spec_for_tier(tier: str) -> str:
-    """Return the exact .cfta specification brief for Tier A, B, C, or D."""
-    spec = get_tier_spec(tier, "cfta")
+def cfta_spec_for_tier(tier: str | TierSpec) -> str:
+    """Return the exact .cfta specification brief for Tier A, A+, B, C, D, or a seeded TierSpec."""
+    spec = resolve_tier_spec(tier, "cfta")
     m = dict(spec.forward)
     s = lambda tok: _sym(m, tok)  # noqa: E731
 
-    ex1 = canonical_to_surface(_CANONICAL_CFTA_EX1, spec.tier, "cfta")
-    ex2 = canonical_to_surface(_CANONICAL_CFTA_EX2, spec.tier, "cfta")
+    ex1 = canonical_to_surface(_CANONICAL_CFTA_EX1, spec, "cfta")
+    ex2 = canonical_to_surface(_CANONICAL_CFTA_EX2, spec, "cfta")
 
     tier_header = {
         "A": "Tier A (canonical): standard sequencer directives, control ops, and ALU mnemonics.",
@@ -298,15 +301,15 @@ def cfta_spec_for_tier(tier: str) -> str:
         f"- `{s('.format')} {s('fp32')} | {s('fp64')} | {s('fp128')} | {s('fp256')}` (REQUIRED, FIRST directive)",
         f"- `{s('.deposits')} N` (REQUIRED; max `{s('deposit')}` calls per lane)",
         f"- `{s('.const')} NAME = value` (decimal, hex-float, or raw hex bits)",
-        f"- `{s('.reg')} NAME = rN` / `{s('.slot')} NAME = N` / `{s('.scratch')} N`",
+        f"- `{s('.reg')} NAME = rN` / `{s('.slot')} NAME = N` / `{s('.scratch')} N` / `{s('.bank')} NAME` (optional)",
         "",
         "## ALU Instructions: `op[.rnd] rd, <operands>`",
         f"Optional rounding suffix: `.{s('rne')}` (default), `.{s('rtz')}`, `.{s('rdn')}` (down/-inf), `.{s('rup')}` (up/+inf), `.{s('rmm')}`.",
         f"- 3-operand: `{s('fma')} rd, ra, rb, rc` (ra*rb+rc); `{s('select')} rd, ra, rb, rc` (ra if |rc|!=0 else rb)",
-        f"- 2-operand float: `{s('add')}` (ra+rc), `{s('sub')}` (ra-rc), `{s('mul')}` (ra*rb), `{s('copysign')}`, `{s('min')}`, `{s('max')}`, `{s('minnum')}`, `{s('maxnum')}`, `{s('cmplt')}`, `{s('cmple')}`, `{s('cmpeq')}`",
+        f"- 2-operand float: `{s('add')}` (ra+rb), `{s('sub')}` (ra-rb), `{s('mul')}` (ra*rb), `{s('copysign')}`, `{s('min')}`, `{s('max')}`, `{s('minnum')}`, `{s('maxnum')}`, `{s('cmplt')}`, `{s('cmple')}`, `{s('cmpeq')}`",
         f"- 1-operand float: `{s('abs')}`, `{s('neg')}`, `{s('recip_seed')}` (~8.5-bit 1/ra), `{s('rsqrt_seed')}` (~8.5-bit 1/sqrt(ra))",
         f"- 2-operand raw integer: `{s('iand')}`, `{s('ior')}`, `{s('ixor')}`, `{s('iadd')}`, `{s('isub')}`, `{s('ishl')}`, `{s('ishr')}`, `{s('icmplt')}`, `{s('imul')}`",
-        f"- Augmented exact addition: `{s('augadd')} rd, ra, rb`, `{s('augerr')} rd, ra, rb`",
+        f"- Augmented exact addition: `{s('augadd')} rd, ra, rb` (roundTiesTowardZero sum), `{s('augerr')} rd, ra, rb` (exact rounding error ra+rb-augadd)",
         "",
         "## Control Instructions",
         f"- `{s('repeat')} N` ... `{s('endrep')}` (bounded loop; no `{s('halt')}` or `{s('actall')}` inside)",
@@ -355,28 +358,28 @@ def cfta_spec_for_tier(tier: str) -> str:
     return "\n".join(sections) + "\n"
 
 
-def system_prompt_for(tier: str, language: str) -> str:
+def system_prompt_for(tier: str | TierSpec, language: str) -> str:
     """Build the versioned system prompt for `(tier, language)`."""
-    spec = get_tier_spec(tier, language)
+    spec = resolve_tier_spec(tier, language)
     if spec.language == "cftl":
         return (
             f"You are an expert formal-methods and numerical software engineer writing programs in "
             f"CFTL (.cftl) under Tier {spec.tier} ({spec.name}).\n"
             f"Follow the specification below strictly. Output your final program inside a single "
             f"```cftl ... ``` code block.\n\n"
-            + cftl_spec_for_tier(spec.tier)
+            + cftl_spec_for_tier(spec)
         )
     return (
         f"You are an expert numerical algorithms and assembly engineer writing programs in "
         f"CFTA (.cfta) under Tier {spec.tier} ({spec.name}).\n"
         f"Follow the specification below strictly. Output your final program inside a single "
         f"```cfta ... ``` code block.\n\n"
-        + cfta_spec_for_tier(spec.tier)
+        + cfta_spec_for_tier(spec)
     )
 
 
 def prompt_bundle_sha256() -> str:
-    """Deterministic SHA-256 over all (tier, language) system prompts."""
+    """Deterministic SHA-256 over the four core (tier, language) system prompts (A/B/C/D)."""
     h = hashlib.sha256()
     h.update(PROMPT_VERSION.encode("utf-8"))
     for tier in TIER_IDS:
@@ -384,3 +387,14 @@ def prompt_bundle_sha256() -> str:
             h.update(f"\n==={tier}:{lang}===\n".encode("utf-8"))
             h.update(system_prompt_for(tier, lang).encode("utf-8"))
     return h.hexdigest()
+
+
+def prompt_sha256_by_tier() -> dict[str, dict[str, str]]:
+    """Deterministic SHA-256 per tier and language across ALL_TIER_IDS (including A+)."""
+    out: dict[str, dict[str, str]] = {}
+    for tier in ALL_TIER_IDS:
+        out[tier] = {}
+        for lang in LANGUAGES:
+            txt = f"{PROMPT_VERSION}\n{system_prompt_for(tier, lang)}"
+            out[tier][lang] = hashlib.sha256(txt.encode("utf-8")).hexdigest()
+    return out

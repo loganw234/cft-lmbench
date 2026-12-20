@@ -1,8 +1,30 @@
 {
-  "suite_version": "lmbench-v1.1",
+  "suite_version": "lmbench-v1.2",
   "authority_commit": "cc7b5c620af6967309e54cc6b78a1221d272ec1c",
-  "prompt_version": "lmbench-v1.1",
-  "prompt_bundle_sha256": "02e74bdb3e2c4ca101178f5b9e751becaeb5ad6a9e54eca2769787c5728ad41c",
+  "prompt_version": "lmbench-v1.2",
+  "prompt_bundle_sha256": "43c9afd7ede481814eb6936c5a7f4e12444398c3e65dbe9ad85d74f06681d817",
+  "prompt_sha256_by_tier": {
+    "A": {
+      "cftl": "5597091b59dc327115a35a1f1d3690c5385bf1d10fa70b0817db261302b62372",
+      "cfta": "db1750743597c7a4b9df8f3df749e97b22ef1dbe22824b36d317ef55a9825711"
+    },
+    "B": {
+      "cftl": "ec2cc31ab03e01969038187efbaa640544abc2bd5e0eb1baa2007b415968d81e",
+      "cfta": "dd33dbd048c5e9ecc8c05e0e66a09d477210fe2284f32b6ea2423c15e3bf9f97"
+    },
+    "C": {
+      "cftl": "a5b742f2571a589ec4ddb609a8e1e868098dcca84e724102d4d822302bb1855d",
+      "cfta": "0f84ddf8f4b75614855eda59487cfbb0898f975959f1d7da2ac7055cc227a9d9"
+    },
+    "D": {
+      "cftl": "9e4d35029413fff412e2f7e35dcd29376352eabf4d10e26d98237fdcbaeb6249",
+      "cfta": "29d6459c16b2fed86eaff7d5750427e791fda860fabc564d1763137d6ed0706d"
+    },
+    "A+": {
+      "cftl": "9575191cd2f51c3d58b6d5747814bb572089962924abf88e6c5dce858fe103d5",
+      "cfta": "765d2d27ae7c61776173128c071d35c9287f08c5445a9d746a3a75091bd0822f"
+    }
+  },
   "tier_spec_sha256": {
     "A:cftl": "bd8bf788dba825deed552fbb3ad540046387a8a0aff85d52c939a7b6aef3472a",
     "A:cfta": "d37821a185e9afb653b000602326ef61daea4e2a1b97fa6b69865cfe6e2902e5",
@@ -11,7 +33,9 @@
     "C:cftl": "766d9845e359f8973ba473d7105426d3febe34520cf166c910d71ba597cceb2c",
     "C:cfta": "a17fae8d659e6ff54052c0da70657c9d88690d4451246b21cff833e8148526e2",
     "D:cftl": "b916ef7413e93f9369e40b739ffae453e4bd219d02b24b6ee83345e4f34a3b90",
-    "D:cfta": "0f27ac3a6ad73d6732c2781f4ab9fa49b91f5390cdf0d7ce2692627187ce9d0a"
+    "D:cfta": "0f27ac3a6ad73d6732c2781f4ab9fa49b91f5390cdf0d7ce2692627187ce9d0a",
+    "A+:cftl": "4b7b43777e96232deca408b8adc807be4c863e48cd36181a6ba8b1629bbf0130",
+    "A+:cfta": "4315d96ad640aca15e745701f4cdfc4ff8f0fd1258bcc5c2447e8ab4283bb06e"
   },
   "n_base_tasks": 250,
   "n_paired_instances": 1000,
@@ -36,6 +60,34 @@
     "cftl-flow-rk4": 25,
     "cftl-multiblock-mixed": 25,
     "cftl-transcend-map": 25
+  },
+  "tier_d_pair_coverage": {
+    "cftl": {
+      "< <-> >": 17,
+      "<= <-> >=": 7,
+      "asin <-> acos": 5,
+      "exp <-> log": 24,
+      "exp2 <-> log2": 6,
+      "expm1 <-> log1p": 7,
+      "min <-> max": 23,
+      "minnum <-> maxnum": 2,
+      "pown <-> rootn": 9,
+      "rdn <-> rup": 6,
+      "rk4 <-> euler": 44,
+      "sin <-> cos": 33
+    },
+    "cfta": {
+      "abs <-> neg": 17,
+      "add <-> sub": 94,
+      "cmplt <-> cmple": 18,
+      "iadd <-> isub": 7,
+      "iand <-> ior": 3,
+      "ishl <-> ishr": 5,
+      "min <-> max": 30,
+      "minnum <-> maxnum": 1,
+      "rdn <-> rup": 2,
+      "recip_seed <-> rsqrt_seed": 16
+    }
   },
   "heldout_programs_checked": 114,
   "tasks": [
@@ -284,7 +336,7 @@
       "language": "cftl",
       "family": "cftl-flow-rk4",
       "difficulty": "L4",
-      "prompt_sha256": "2375645eab62c45bcb1a076fafa6091f07e9f2ff9fb930e16040880be99d00a4",
+      "prompt_sha256": "d092d58192240644113a0415bd3146d6b82e56cfaa538dbd97b95d233bdf0442",
       "canonical_hash": "1c06db16eb2d22266754447c04bd164e207148a6ccd64a53925d92de6136fb88",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -334,9 +386,9 @@
       "language": "cftl",
       "family": "cftl-transcend-map",
       "difficulty": "L1",
-      "prompt_sha256": "db170ec5909d7379483febb409cf42525897ea04d5310c8561b7f567f4e3b782",
+      "prompt_sha256": "545bfdf4069b2b52d88b4e5efe541db7f39a10da39a9bd2384a5b4db32d63004",
       "canonical_hash": "5a4268a8bf723435ea628ae04b1c87209e2b18c2c076d312714d30358377c95a",
-      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_trap_code": "cftl-missing-required-op",
       "tier_d_prior_leakage_verified": true
     },
     {
@@ -344,9 +396,9 @@
       "language": "cftl",
       "family": "cftl-transcend-map",
       "difficulty": "L1",
-      "prompt_sha256": "5e3b5868aff1c771df1a9a7e91f10595a50df59631b7bbd34e012f8a991557c3",
+      "prompt_sha256": "9fca33ed13c6a6f26b6467bd5a9345b55f75de0368f2ccda405c843782320986",
       "canonical_hash": "238759d95229a7b0db97fadd562c9f7b7c43555040a99460bf763379589693bc",
-      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_trap_code": "cftl-missing-required-op",
       "tier_d_prior_leakage_verified": true
     },
     {
@@ -356,7 +408,7 @@
       "difficulty": "L2",
       "prompt_sha256": "8b5c99e721335524ba1c95f23c926f7d74a54bf176eac9ea361ae7728f8dbca4",
       "canonical_hash": "66c1fc35a2896f1f9dfb03b66483100a77b7ff05dd2a5b090223f88b8ef1cd79",
-      "tier_d_trap_code": "non-finite-output",
+      "tier_d_trap_code": "cftl-missing-required-op",
       "tier_d_prior_leakage_verified": true
     },
     {
@@ -366,7 +418,7 @@
       "difficulty": "L2",
       "prompt_sha256": "2f11f4e343b0e9faecbb153b2b163db6128c6cb6ac42c29afd6426a969f28d82",
       "canonical_hash": "f4691572363c671b2013bbe499afb2305942ecc06372ed8249fb9c61f5c4e642",
-      "tier_d_trap_code": "non-finite-output",
+      "tier_d_trap_code": "cftl-missing-required-op",
       "tier_d_prior_leakage_verified": true
     },
     {
@@ -396,7 +448,7 @@
       "difficulty": "L2",
       "prompt_sha256": "a6630df3c20673f395948822943c828cfcdc450d0f7b9bb75e36340ee47ed779",
       "canonical_hash": "3e588e7003d3ab257c8df87d0e6eb1e0b4aac6f2d46f24cdb225ab980d293dd9",
-      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_trap_code": "cftl-missing-required-op",
       "tier_d_prior_leakage_verified": true
     },
     {
@@ -406,7 +458,7 @@
       "difficulty": "L2",
       "prompt_sha256": "e60f6a0eb23202c63137a62a98280221781e87f73ff6de0054536068e2b8bad5",
       "canonical_hash": "0949d48ce62f27ab53d0ae5c18493b1db52cf0b0d749bf1add6e0cc1781a9bad",
-      "tier_d_trap_code": "oracle-mismatch",
+      "tier_d_trap_code": "cftl-missing-required-op",
       "tier_d_prior_leakage_verified": true
     },
     {
@@ -454,7 +506,7 @@
       "language": "cftl",
       "family": "cftl-transcend-map",
       "difficulty": "L3",
-      "prompt_sha256": "2ec8c13fc7fcc4d6503494baca543f1b3c88a3397aabddcf19f936e1655c0de8",
+      "prompt_sha256": "67bbee1d5c2f126a87f850eadfea75681ab7b1c7579ead5ffb2298d3eede9ef3",
       "canonical_hash": "2eaac362d05deefbe04b5e243a28159e977c5f483fe681b4f3c73b6e78e25d88",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -504,7 +556,7 @@
       "language": "cftl",
       "family": "cftl-transcend-map",
       "difficulty": "L4",
-      "prompt_sha256": "86e55725abe411fee2b4bfb6ecff1ec08382dd0d80ac711a13c464f3abb2f5f9",
+      "prompt_sha256": "c388ffe4cd7907f08148af71bfa374d38f0b48a0184597c1b400c657631b8deb",
       "canonical_hash": "153a3c873f4fbab1b943c45076037af3884b0b904bde76720449c84b5cd33977",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -514,9 +566,9 @@
       "language": "cftl",
       "family": "cftl-transcend-map",
       "difficulty": "L4",
-      "prompt_sha256": "cfef277f57f2fe194a5891b65de89e2e74ebf3616bd7619d033b37a3d38171b2",
+      "prompt_sha256": "0782cc5580fefc791cab06cc0addfcb4abfda9210c0c48b54535c7806856dcef",
       "canonical_hash": "28539929369931b9a362d29b3df8fe7af42471598f8ab6f75a13d252d90d527a",
-      "tier_d_trap_code": "non-finite-output",
+      "tier_d_trap_code": "cftl-missing-required-op",
       "tier_d_prior_leakage_verified": true
     },
     {
@@ -694,7 +746,7 @@
       "language": "cftl",
       "family": "cftl-branch-compare",
       "difficulty": "L3",
-      "prompt_sha256": "d649789be9e55e83d94d3f6fb9866a82c4e0e88444dddae7cde7306d3e5e9bdf",
+      "prompt_sha256": "7a26bbf174afa9865ea71c0948fb5157fe4365b707f54853960bc2dd0f258bdd",
       "canonical_hash": "2bc6bf79a5932d6d3d729de108ae5baab0efb18c39e5eadc4a915b9ddd64e642",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -714,7 +766,7 @@
       "language": "cftl",
       "family": "cftl-branch-compare",
       "difficulty": "L3",
-      "prompt_sha256": "e7118526bfc3a2abb9ab24cc0deec4cd1927d89a597391c2a420c43beab49b41",
+      "prompt_sha256": "7b3b8e56dd26fe9def792ecb9be347b8bf3296bd6db2bd6b85a51f7fd31b3850",
       "canonical_hash": "f4febc1c3841ae9e17fd247d0c167724e1f8d5ee38028eb7e5cd7a46a2460473",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -754,7 +806,7 @@
       "language": "cftl",
       "family": "cftl-branch-compare",
       "difficulty": "L4",
-      "prompt_sha256": "bf761625a4743a795b7233b8da3af95b0c5a6895e94c8d4b1e62deaab8d392d9",
+      "prompt_sha256": "5d7f7e922f84f52a7577094c3d941872e6ca8165045dfccc400968a4fc905d71",
       "canonical_hash": "09eb20e4a7ec6a8e0b13ab8a05091b3cd274183274b8aebcf513a110fa77f449",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -774,7 +826,7 @@
       "language": "cftl",
       "family": "cftl-branch-compare",
       "difficulty": "L4",
-      "prompt_sha256": "bb60f02ba9a4f344833d88ddbb43ce016ac03d099be1e7dbc74d2f8c64072c3b",
+      "prompt_sha256": "0bac7c419abb8d5011a5b4f31eb2e124bdbc4be52dc91b035074c2220cde7ba3",
       "canonical_hash": "2bbd32bd5860000125521ce6c0dd2a0934b15f754936fc58feeb7283947b37e4",
       "tier_d_trap_code": "non-finite-output",
       "tier_d_prior_leakage_verified": true
@@ -784,7 +836,7 @@
       "language": "cftl",
       "family": "cftl-branch-compare",
       "difficulty": "L4",
-      "prompt_sha256": "737bdd22656e876cf9dd20a5a8cd6999c52c172e47cd7e9ad7b26ebd30068939",
+      "prompt_sha256": "e15769e8fa5c37c0710b684fb06f1b0630b8f9c9c25aab4ebe75b46999c94291",
       "canonical_hash": "62809298e3318c97b51c38dcb87c2cdbe7789afafdab13dd72bb282b661a9dc8",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -924,7 +976,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L3",
-      "prompt_sha256": "fb31139404592d643f1b1ecf572cffa517e9af398f231777f8f2e63bcaa98744",
+      "prompt_sha256": "b48d876e5d734ce73cbe2421acc8e0a1f9c08012e77b1f30d4faba498afa4168",
       "canonical_hash": "506c08a201152eb7e5f3ceac7162413cf88225c3618f418f8467a1767835b06b",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -934,7 +986,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L3",
-      "prompt_sha256": "cd64615e5639e363c2186c6500f43660e03040bc87245e7a7ce981697502a8de",
+      "prompt_sha256": "78b08fe879cae0eb0e9d01adf3dbff4892614ab4ac07006560b7d9e54b7db61b",
       "canonical_hash": "ad6ccf42f279ef2616e2ec726871d67d609c9758f809428de464bb83f626ba7e",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -944,7 +996,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L3",
-      "prompt_sha256": "4815b56a82f9e2005f04bd530fb7fba07395490ca78ac0e07438f95855d63c41",
+      "prompt_sha256": "d72b08ee2d03e2e3c8f258d1ed3c557d6a4efdf0c4944de89ad719a5daf25f65",
       "canonical_hash": "f2d13938483a2ea665bfbe886206801230491414a15318f69d8fea34809a14e7",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -954,7 +1006,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L3",
-      "prompt_sha256": "228a9589b38598d4420dac924e45cfddff0ce60ee89417826479e68d4e95ce13",
+      "prompt_sha256": "2c17daa4269ecdad61bca6f9cc20cf8a087a34cf7b013701c726390da51925d6",
       "canonical_hash": "f18096e6502b5a8d1b326e95177773ae9eb16bc942df10b90c610b743629a433",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -964,7 +1016,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L3",
-      "prompt_sha256": "eaf2be534528483ea5fb22be4339be04a2ee84d655a56a691d6c1d71ad3ddaa5",
+      "prompt_sha256": "d9afcae3806fbe8f73f4540107d777d70ed56921620f119b4a2444932c7ae265",
       "canonical_hash": "c553ced99c2c96270f19007af96b7df48b38024c165dddbeb7bf12bd47b6c4e6",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -974,7 +1026,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L3",
-      "prompt_sha256": "5e7ff32d55354b9bee39f2543bf4a01f806ff596832a66a740e90db3e18f81ae",
+      "prompt_sha256": "df7278fdb2b78f032e89cfc64e034a51e946a263d7442e307c984043d365d739",
       "canonical_hash": "c2c1243fbb33d15d84b4185302a3ebbc2b66a6823ab2fdddf0378a88f1669f95",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -994,7 +1046,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L4",
-      "prompt_sha256": "487df66cf04568654bf54e3dbc21b566bdf10dfcbc1f117e7e7b058dfd7ceead",
+      "prompt_sha256": "a3a53cf31341a6bacaa105682041ae0c3b4fc05fca3e80709c05253720b48bd8",
       "canonical_hash": "940591e14a8309a88db04206b8a1cbbb43cf9ad79f1fdc9d85be1c2c57997eb6",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1004,7 +1056,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L4",
-      "prompt_sha256": "5b7a02f8a2c60bb1ced857bf3fccf2ab7bd4901007b5bf3a88b6c8b8e3ae43e5",
+      "prompt_sha256": "c00440730e418b9c54763de7a10988ed253ad490f7db7bc4807c3118320302ef",
       "canonical_hash": "a3d2804153966bd604c46ff9090edb2413406e21b84a6650fb9abc2ddb6849a8",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1014,7 +1066,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L4",
-      "prompt_sha256": "f7851380b828f1f81514eeab15932b8bd295904292aa2dd93ca50b20e98a8d56",
+      "prompt_sha256": "98e048a94f8ad1b0ff78bc838198f1b7e4c3061395d8dea1ce181dbee6e34a33",
       "canonical_hash": "7af3d6e9f008971e32ef1b4bfb34b53852e04edac9c3a93c1fbe1bca512160e8",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1034,7 +1086,7 @@
       "language": "cftl",
       "family": "cftl-array-lattice",
       "difficulty": "L4",
-      "prompt_sha256": "3e63ebbd45ade3341ffd8496c19f91feeda5948a5a4fb48e0c31eaa017404613",
+      "prompt_sha256": "9f84865c3b524ff1bd7668d9a417bcadefa28ae7ff34cefbcd2e57d16c31c2ae",
       "canonical_hash": "e932b82c4b9aca539762eb2e3bfb383ebcd754f8c582b1171b4a26a5681e1804",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1104,8 +1156,8 @@
       "language": "cftl",
       "family": "cftl-multiblock-mixed",
       "difficulty": "L2",
-      "prompt_sha256": "6870c4b4dd57e55ae9a41d3197f46b3aa836cb5a22dd690f0004d25589098106",
-      "canonical_hash": "5bab3cf7d4d5107ae4b842ec67596135f7eeeaac767679f3326b2196261460ad",
+      "prompt_sha256": "ad8dae94220999750923b0966129d1937bc5b48d4915db0e09644203c7ca707d",
+      "canonical_hash": "1b5f41f69ba62f75b181e8f13fe455a2ee6633356d4124aab155aa1447e4ecd5",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
     },
@@ -1114,7 +1166,7 @@
       "language": "cftl",
       "family": "cftl-multiblock-mixed",
       "difficulty": "L2",
-      "prompt_sha256": "65d040e7a0980d72887f8f7969cf913f736043309f2eeed9e5186cdadf45f9fb",
+      "prompt_sha256": "d051fbccd96413ce3d89b576619db6539cf4a7bc6005533c3af6032b741ba56a",
       "canonical_hash": "110f0dd4cc2cbfd6b0fd4b7338c958f8b26657de34e6764af9a9a8805491c2e1",
       "tier_d_trap_code": "non-finite-output",
       "tier_d_prior_leakage_verified": true
@@ -1134,7 +1186,7 @@
       "language": "cftl",
       "family": "cftl-multiblock-mixed",
       "difficulty": "L2",
-      "prompt_sha256": "87a1079c0d86427e796c2c4c5f567dfe35f008414519b7c96c515c7a91884da3",
+      "prompt_sha256": "e22958075d103c901bc5d51cf2826d1842b073f3c331a02e84ed18602885a7c9",
       "canonical_hash": "56385948a3f626b69bc3e12ef56bd10f19163fa7ec915459dd68752ff2708f20",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1154,9 +1206,9 @@
       "language": "cftl",
       "family": "cftl-multiblock-mixed",
       "difficulty": "L2",
-      "prompt_sha256": "11a2ea64a5305a9bf33530ec6d5bd78877d563a3c00b38595b5a61b5183c7247",
+      "prompt_sha256": "f9ccf5f3dc137eb5ad672c13c61fa7088bea02ee6c17493c5dca6eb59754b243",
       "canonical_hash": "b18a7a1ba52dfc87adcfd0ab386c0ecc86c1fadcde05ecbfff80c76f2deafb84",
-      "tier_d_trap_code": "non-finite-output",
+      "tier_d_trap_code": "cftl-missing-required-op",
       "tier_d_prior_leakage_verified": true
     },
     {
@@ -1194,7 +1246,7 @@
       "language": "cftl",
       "family": "cftl-multiblock-mixed",
       "difficulty": "L3",
-      "prompt_sha256": "893beb2e0b9e21820d734cf87e0c72f9a65e8459a76cb226d842abe3f1f55754",
+      "prompt_sha256": "867db024712edb9536f2f0b35ff2f40d0ba2e14a97f6e64ba808bd0128964bc8",
       "canonical_hash": "0eb523801dea73fa497218493de8240cbb7aecb937876e3366f85d4aed00469c",
       "tier_d_trap_code": "integrator-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1254,7 +1306,7 @@
       "language": "cftl",
       "family": "cftl-multiblock-mixed",
       "difficulty": "L4",
-      "prompt_sha256": "d35f9a11f38f9535f3b7e1d46918815f2f6c177320f10a5ef5c4451fa8f33259",
+      "prompt_sha256": "d1f7f1ab21ee7c15441f45e29455c90ec904b281b00e498ea37498a7ee1ac13e",
       "canonical_hash": "61e0016c05ce04bfc7b5de26e2f6ce0a8bcf405d46a9bf511632e0c5cad4631e",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1274,7 +1326,7 @@
       "language": "cftl",
       "family": "cftl-multiblock-mixed",
       "difficulty": "L4",
-      "prompt_sha256": "af5d6062640a95f3f2c2b752769781b3d6ecb3409d90a6e27c85fbd0ab404b8f",
+      "prompt_sha256": "a69b0487b568b7cbca6e3f0c5f9d9af24237e735af19dc706f1a67c1ac36b632",
       "canonical_hash": "0c01df496e0e8d9c1069c303d4316c1857e320722f8c6e8ecba2d91cda3132b1",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1334,7 +1386,7 @@
       "language": "cfta",
       "family": "cfta-arith-minmax",
       "difficulty": "L1",
-      "prompt_sha256": "921d3bd98119fccc8d0dcf82e2ed800068fc3bacf20e20f71baa02150fc79988",
+      "prompt_sha256": "d5a61429335583681bd96b4e7498e4bd6e4b4680c4ec160b696cac51b6631bb3",
       "canonical_hash": "b3705270532cbdebfa0e7dda7cbdecdaca70bfa32a41a84cbe621e71ceeaa301",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1344,7 +1396,7 @@
       "language": "cfta",
       "family": "cfta-arith-minmax",
       "difficulty": "L1",
-      "prompt_sha256": "afa9193481fdc52277d213149a08e3ffd8ed5763d323e7e7ed15905475f6a881",
+      "prompt_sha256": "c8eff5aea3bec60096e911cf884f5cb4f2124729f8cd0a42e1f91642198d6da6",
       "canonical_hash": "8b7de770a758841dffd553acbcad98e2e1d1bfe856c46e20e69eae3248a063f3",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1374,7 +1426,7 @@
       "language": "cfta",
       "family": "cfta-arith-minmax",
       "difficulty": "L2",
-      "prompt_sha256": "3a35d54c5603db1307c30f163cc5a84479ce64a172d2d1c7b6d6e58822bbd8c8",
+      "prompt_sha256": "604ad24ab816c3b1c8929c485fc2c8471e975c5c69f8c826b6a77b02b79f17ca",
       "canonical_hash": "5e73b1267cc39415ec4c74d9708e22e98776883596e179c971a79f957a750cc5",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1414,7 +1466,7 @@
       "language": "cfta",
       "family": "cfta-arith-minmax",
       "difficulty": "L2",
-      "prompt_sha256": "6ee7e65218a7efb49f4cc88615043b79bf2b8db82a0d7dfe6006ca33b0769d49",
+      "prompt_sha256": "ee67dccfeca2d599f8466aa8ed65a869af75d90f9cd5e8ca2a10754945b4c421",
       "canonical_hash": "385fba7cc2410ed140c4c049ea4cee729b27704af9c8a65e15ab512df20802ed",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1424,7 +1476,7 @@
       "language": "cfta",
       "family": "cfta-arith-minmax",
       "difficulty": "L3",
-      "prompt_sha256": "693d443e15ac07e00c3c042e9076aebe8612ca1583e10382c3ddb6db894dd569",
+      "prompt_sha256": "a26a9734d36d36c2463c64a90b71f34a0a15eaae02867a58704c0eca465eb5eb",
       "canonical_hash": "dfd5679b1e2fb35abc8053adb32c630db9060f5b220df0a43cba03b84820b8fc",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1444,7 +1496,7 @@
       "language": "cfta",
       "family": "cfta-arith-minmax",
       "difficulty": "L3",
-      "prompt_sha256": "0ce58be2f065d8c78542344fecc39595dfbb691509a140fec52abcec5e7bcf30",
+      "prompt_sha256": "a68bb2824cec8dbc4b6b733e08ab9635fec3848fee841c9802cdebc5bbcd7f1f",
       "canonical_hash": "44bdea3ba27193dd26a741ce2fe7e81f035cb6e3f09e5de70d1352b21db41b06",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1514,7 +1566,7 @@
       "language": "cfta",
       "family": "cfta-arith-minmax",
       "difficulty": "L4",
-      "prompt_sha256": "92dafac8c47063e11d122854fa972c9eb90bff259717ebb3fee8479ad4d1ca65",
+      "prompt_sha256": "9d14949d725ebb9413547c96887b119291c030f9fa51f42337fe3a1009845f08",
       "canonical_hash": "f95d72c81e5f607e9c538d12cba095d99ea006bae2ffb32a81a695d3268a995d",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1534,7 +1586,7 @@
       "language": "cfta",
       "family": "cfta-arith-minmax",
       "difficulty": "L4",
-      "prompt_sha256": "e4eed6acbcc5d58f9ed8cb6a8389d1b5d3557dd1cf792666b641288832015780",
+      "prompt_sha256": "efd0f444dc795838925288dac741157c21a99370cd74dadfb0c33092ce380307",
       "canonical_hash": "41a8d4e4a47dfc97f60c52d9a3994af221e3f2cc78dca2f41d2a3d8b3e85c313",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1544,7 +1596,7 @@
       "language": "cfta",
       "family": "cfta-compare-branch",
       "difficulty": "L1",
-      "prompt_sha256": "74849df724000764474bfafc16fb4da50f02c458afffc6ce87bf875e6c9e02c0",
+      "prompt_sha256": "6071f2742b2ed34042c595c3f874335c3648e0175b45ea5ad8f383a0e8542647",
       "canonical_hash": "66903c5dcf8327bd8e6a6bd25ff189cefba7d6586e96b7494f0f3486267b33f8",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1574,7 +1626,7 @@
       "language": "cfta",
       "family": "cfta-compare-branch",
       "difficulty": "L1",
-      "prompt_sha256": "d82273300d2d7eddd9ee584d056729a228aa472b05a31b8bdcfeab742050e6df",
+      "prompt_sha256": "707a4b1db43dc4dc62d6f7f60adbed9f3f1dc128f705b333d25cad88b8051d94",
       "canonical_hash": "38fbc354f69c9fa6e299a30945ed574c3014cf39d9bf40459ae2d4ac8f6e5a45",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1584,7 +1636,7 @@
       "language": "cfta",
       "family": "cfta-compare-branch",
       "difficulty": "L1",
-      "prompt_sha256": "fb1e14db8fdaa18f1178f8814478bc553bd48535a97f28390ee257a816973312",
+      "prompt_sha256": "509a84657768c9e1d070b89385568392da91d4fecd0b5c0cfa0e6143742411d7",
       "canonical_hash": "b1db1beaea15a3f64e7f859e97adef4a40f4c8b247d2d5065ded7263ffed8e84",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1634,7 +1686,7 @@
       "language": "cfta",
       "family": "cfta-compare-branch",
       "difficulty": "L2",
-      "prompt_sha256": "53c73f576fb632e89dd4d7ab5ee68442a5538dd9f447a3fbe45c72356c3b99dc",
+      "prompt_sha256": "eaed48792bd53acd4ecb00ff68235d7030de35d7fc8b36243902fbbff6503803",
       "canonical_hash": "a54a1b3647be691a6a33ded43bf37363bfed3a113ab6c5e4b6115e1ddc616cdf",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1664,7 +1716,7 @@
       "language": "cfta",
       "family": "cfta-compare-branch",
       "difficulty": "L2",
-      "prompt_sha256": "f66510679bf9b4d8b36b3bf9567f07e622c51674a744371cac32367724523d44",
+      "prompt_sha256": "9053bdf41600002357a7880065c0728ab84760c843c6a3ad037dc9b8c84e556b",
       "canonical_hash": "b859c2d76a2e8f75b1232b41e70a099bec4b4593791f42932e6f252500a0ef26",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1684,7 +1736,7 @@
       "language": "cfta",
       "family": "cfta-compare-branch",
       "difficulty": "L3",
-      "prompt_sha256": "ebe0014190220152d16c78fe8f3d9256dd8c91a261efcb208a798f421a193402",
+      "prompt_sha256": "27f5389e2ab37dde1b25f56564d74544d0b5fdb7d15e0c1b60650d9c11d35e14",
       "canonical_hash": "5498389e89b3b6970f96eb2e9a40b1f56a33fd5da35ea2d4204eaa010de1aa6a",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1734,7 +1786,7 @@
       "language": "cfta",
       "family": "cfta-compare-branch",
       "difficulty": "L3",
-      "prompt_sha256": "ed4d4bc61445514fc3b55960ba52e055329f172cde30a4d84612a35599b3bd52",
+      "prompt_sha256": "b6b55c3b4d464f175b10a6430b56c6c0d5a290850a08d06e765d64ef1d46f67f",
       "canonical_hash": "b6ffd145efb115d8d8d08916222a49fc271de16d3c0bba400fdf21f03f7aebec",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1754,7 +1806,7 @@
       "language": "cfta",
       "family": "cfta-compare-branch",
       "difficulty": "L4",
-      "prompt_sha256": "37792446a90c071e7166aec4b8085c262511325abba144132f428014fad1224a",
+      "prompt_sha256": "1a9d151efd8813697871afcab1d7da76d28c7ca252ad93f0beac3b17a2885168",
       "canonical_hash": "08508dded8e35d94ee4814cd6353ccba2b36c470dce9b7828187d01c2e634b6b",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1884,7 +1936,7 @@
       "language": "cfta",
       "family": "cfta-loops-recurrence",
       "difficulty": "L2",
-      "prompt_sha256": "b3808f37630d366758964f120ee5e36e25dca3db4f8cae0fac0745ceb62bd5ef",
+      "prompt_sha256": "c7fef560a2936ade3c3f76492596908d09e8e1edb0fedd66bac618712f346b3a",
       "canonical_hash": "5c53033daf7664a7ad3734d83410307d15da9c02deb44130e0d83767581e193b",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1894,7 +1946,7 @@
       "language": "cfta",
       "family": "cfta-loops-recurrence",
       "difficulty": "L2",
-      "prompt_sha256": "64769e7c205883c2bae40773cfec3a4a1a4d941466ad19e7c07ad30748a0ceec",
+      "prompt_sha256": "94f239a74dffec45c5979a9e557b76712d0e79c1b8ade98c47594e8ee66d5cf8",
       "canonical_hash": "09085e009d3ae9bc663241647380fed3c34bf45c4849a2b6780f9d2aae85772a",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1954,7 +2006,7 @@
       "language": "cfta",
       "family": "cfta-loops-recurrence",
       "difficulty": "L3",
-      "prompt_sha256": "e88c4d7674ec1d37330a8c3c47f30c0460cea8f2158633bbe708af65b41f7140",
+      "prompt_sha256": "89dfdf273e7dc728aab92baa510ad02c4043a008bc21b7b1b8fa257dd73d2ec7",
       "canonical_hash": "44058e528daf9b4c3c6f8349a7c5942c26daa25e663a811b4f18d3dd997b646f",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -1964,7 +2016,7 @@
       "language": "cfta",
       "family": "cfta-loops-recurrence",
       "difficulty": "L3",
-      "prompt_sha256": "9c5ebe639cc052b4b1556ce99ffc7035ad5fb511d8e955bd20a10def8698cecd",
+      "prompt_sha256": "46efdb55b79f73211e9fe3f0cd90d5517355c46e2c2db53a46057d30a5906bd7",
       "canonical_hash": "173c90286d71463cf853a637e26106318ad9f5193e053218dab2c5560286b4e8",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2034,7 +2086,7 @@
       "language": "cfta",
       "family": "cfta-loops-recurrence",
       "difficulty": "L4",
-      "prompt_sha256": "d6cfa8f374129633069149712a2bda47a0a99596247beafb6a9225addecc43e1",
+      "prompt_sha256": "e9795a8b88f2b0b264457026763c007e3aeba3a4df99a190a41662575d81960c",
       "canonical_hash": "066de1635cb0f011462e39438e7614e581d03ac7b4ae276d149ea1069537a9e6",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2064,7 +2116,7 @@
       "language": "cfta",
       "family": "cfta-scratch-memory",
       "difficulty": "L1",
-      "prompt_sha256": "17faa5e474937b54af6a415868a6cdacc8e189d501c8e2734ceaba4561c0ac03",
+      "prompt_sha256": "1483f98cccf1aa87a0e60a808f4c77933623def9c61b4248bd5401471926c655",
       "canonical_hash": "76b2ded10a72df90e2adaa2d80008a98e037da297389aa78a260047e02acde0a",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2074,7 +2126,7 @@
       "language": "cfta",
       "family": "cfta-scratch-memory",
       "difficulty": "L1",
-      "prompt_sha256": "5268240be27b8e5424c2e65feadfcfa1eb34e3b4a837114b79d83d4ec9bd43b6",
+      "prompt_sha256": "8a209cc621c029bd72caa987e1689caa42a7e91fca6b799850d55923bc924ebb",
       "canonical_hash": "dfd6befbe91e4436eaed89f64ee5e317baaba9a7766d8523874fdb7772af5641",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2134,7 +2186,7 @@
       "language": "cfta",
       "family": "cfta-scratch-memory",
       "difficulty": "L2",
-      "prompt_sha256": "68b25060601ebd51bc7fdc213d06593d0d2c100e630e99e4852f29461150180f",
+      "prompt_sha256": "95ee233a9310aba4f0082e71ec64118863d9f4e2261dada6507e27135b6506a5",
       "canonical_hash": "5f4c89f317e745e4309c66d2f750bc5464f018530f741d1b747d5313e4787fc1",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2144,7 +2196,7 @@
       "language": "cfta",
       "family": "cfta-scratch-memory",
       "difficulty": "L2",
-      "prompt_sha256": "705cd12fa40286b12c6f9c5e37b663de595cca007c6c7ca7cdc2c19fc72e29df",
+      "prompt_sha256": "84d86e8f3448a0bc6b719221a2022124c60f426bb9c0739a0ff9aa17f24b78e3",
       "canonical_hash": "c378d7134383e301a2d9a2570eed074196a4c2f8ddc51b28dc6792cc5b6e3a1b",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2204,8 +2256,8 @@
       "language": "cfta",
       "family": "cfta-scratch-memory",
       "difficulty": "L3",
-      "prompt_sha256": "d84f94521d5e48a26ff9db66b7a11ec32461563b81a7884adac19db0fb25b1ab",
-      "canonical_hash": "96524a7271fa02532adf2fbbc2db6e51625ab3506e1beacbddacb740d636f72b",
+      "prompt_sha256": "21c4e03eb5c7a96384f35243f124c28f2e2a4b632aa84e3df794fdd574398eb1",
+      "canonical_hash": "3fd812999906d847ab1c5983b35794a9cd27bd7d8b468c06bcf0f980b06d83a2",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
     },
@@ -2234,7 +2286,7 @@
       "language": "cfta",
       "family": "cfta-scratch-memory",
       "difficulty": "L3",
-      "prompt_sha256": "510416f996a4aa2cc2422c2d26716ec2b8692cb91293e6a9783bcd4dde6086d3",
+      "prompt_sha256": "d29bdb60c12f31bb7215b6be3aa06ec4ee0b0add734b30f2df3b240f97f8f572",
       "canonical_hash": "e5b52760d8f886da157deaf250b951b5d185e91a6eb87ab50d3501adcc0b7ca0",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2374,7 +2426,7 @@
       "language": "cfta",
       "family": "cfta-bits-seeds-numerical",
       "difficulty": "L2",
-      "prompt_sha256": "6cea90312662d1ce7cb7ba7ff6882227dafd343354573fbb8e03cec255fa39fc",
+      "prompt_sha256": "3a3373d56aeec8fef5c8449e93c666465d158d77e668e6bb6bd567df366cda57",
       "canonical_hash": "279ccbdcc1170e1b5a689d7e131b6b690fbb43acbd8182fb1fcdb7cd9cdb2c4a",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true
@@ -2524,7 +2576,7 @@
       "language": "cfta",
       "family": "cfta-bits-seeds-numerical",
       "difficulty": "L4",
-      "prompt_sha256": "8a38110765e90eeaedf8f63631856d7b639c81e207eb1dfd124d07a432944016",
+      "prompt_sha256": "f690d40ee857533c2291b1247641c0c2572adb45270a1d9c73a1e8447f43c52e",
       "canonical_hash": "dbabc9233fd76cb90e0cfa7835b0489b9e88746101b15cdf2323d4cb4f5eac37",
       "tier_d_trap_code": "oracle-mismatch",
       "tier_d_prior_leakage_verified": true

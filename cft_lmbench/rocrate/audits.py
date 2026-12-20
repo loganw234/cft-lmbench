@@ -288,17 +288,23 @@ def parse_and_validate_audit(
                 code="audit-broken-evidence-ref",
             )
 
-    # 6. Cryptographic binding against payload_manifest.json
+    # 6. Cryptographic binding against payload_manifest.json (strict core + same-profile payload, A2-07)
     pm = load_payload_manifest(crate_root)
     tgt = fm["target"]
     if not allow_stale:
         exp_payload = pm["payload_manifest_sha256"]
         exp_core = pm["core_experiment_sha256"]
-        if tgt["audited_payload_sha256"] != exp_payload and tgt["audited_core_sha256"] != exp_core:
+        if tgt["audited_core_sha256"] != exp_core:
+            raise AuditPayloadDriftError(
+                f"{report_abs.name}: audited_core_sha256 ({tgt['audited_core_sha256'][:12]}) "
+                f"does not match crate core_experiment_sha256 ({exp_core[:12]}).",
+                code="audit-payload-drift",
+            )
+        audited_profile = str(fm["auditor"]["execution_capabilities"].get("crate_profile_audited", ""))
+        if audited_profile == str(pm.get("crate_profile", "")) and tgt["audited_payload_sha256"] != exp_payload:
             raise AuditPayloadDriftError(
                 f"{report_abs.name}: audited_payload_sha256 ({tgt['audited_payload_sha256'][:12]}) "
-                f"and audited_core_sha256 ({tgt['audited_core_sha256'][:12]}) do not match crate payload "
-                f"({exp_payload[:12]} / {exp_core[:12]}).",
+                f"does not match same-profile ({audited_profile}) payload_manifest_sha256 ({exp_payload[:12]}).",
                 code="audit-payload-drift",
             )
         if tgt["cft_lmbench_commit"] != pm["cft_lmbench_commit"]:
@@ -336,6 +342,20 @@ def parse_and_validate_audit(
                 f"{report_abs.name}: mechanical_checks {bad_mc} marked PASS/FAIL with had_shell_access=false",
                 code="audit-capability-inconsistent",
             )
+        repro_v = str(fm.get("reproducibility_verdict", ""))
+        if repro_v in ("REPRODUCED_OFFLINE", "REPRODUCED_PARTIAL"):
+            raise AuditSchemaError(
+                f"{report_abs.name}: reproducibility_verdict={repro_v} requires had_shell_access=true",
+                code="audit-capability-inconsistent",
+            )
+        bad_claims = [
+            c["claim_id"] for c in claims if c.get("verification_method") == "MECHANICAL_RECOMPUTATION"
+        ]
+        if bad_claims:
+            raise AuditSchemaError(
+                f"{report_abs.name}: claim(s) {bad_claims} cite MECHANICAL_RECOMPUTATION with had_shell_access=false",
+                code="audit-capability-inconsistent",
+            )
 
     try:
         rel_posix = report_abs.relative_to(crate_root).as_posix()
@@ -360,11 +380,16 @@ def discover_audit_reports(crate_dir: Path) -> list[Path]:
     return sorted(p for p in reports_dir.iterdir() if p.is_file() and p.name.endswith(".audit.md"))
 
 
+def normalize_audit_slug(audit_id: str) -> str:
+    """Normalize an audit_id to its canonical RO-Crate JSON-LD entity slug."""
+    return re.sub(r"[^a-z0-9]+", "-", audit_id.lower()).strip("-")
+
+
 def build_audit_jsonld_entities(parsed: ParsedAuditReport) -> tuple[list[dict[str, Any]], list[str]]:
     """Generate RO-Crate 1.2 JSON-LD entities (Review, Rating, SoftwareApplication, Organization, File)."""
     fm = parsed.frontmatter
     aud = fm["auditor"]
-    slug = re.sub(r"[^a-z0-9._-]+", "-", parsed.audit_id.lower()).strip("-")
+    slug = normalize_audit_slug(parsed.audit_id)
     provider_slug = re.sub(r"[^a-z0-9]+", "-", aud["provider"].lower()).strip("-")
 
     org_id = PROVIDER_URLS.get(aud["provider"].lower(), f"#org-{provider_slug}")

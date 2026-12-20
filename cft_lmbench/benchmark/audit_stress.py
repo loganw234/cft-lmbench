@@ -273,6 +273,121 @@ def _eval_cftl_extra(auth, src_canonical: str, spec: CftlTaskSpec, inits: list[t
     return [] if ok else [f"{code}: {detail}"]
 
 
+def _find_balanced_calls(src: str, fn_names: frozenset[str]) -> list[tuple[str, int, int, list[str]]]:
+    """Find balanced `fn(arg0, ...)` calls in canonical .cftl source, respecting nested parens."""
+    out: list[tuple[str, int, int, list[str]]] = []
+    for m in re.finditer(r"\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(", src):
+        name = m.group(1)
+        if name not in fn_names:
+            continue
+        start = m.start()
+        i = m.end()
+        depth = 1
+        arg_start = i
+        args: list[str] = []
+        while i < len(src) and depth > 0:
+            ch = src[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    args.append(src[arg_start:i].strip())
+                    out.append((name, start, i + 1, args))
+                    break
+            elif ch == "," and depth == 1:
+                args.append(src[arg_start:i].strip())
+                arg_start = i + 1
+            i += 1
+    return out
+
+
+def _cftl_trivial_probes(spec: CftlTaskSpec, auth) -> dict[str, str]:
+    """Construct trivial identity/zero/final-constant .cftl shortcut probes (A1-02)."""
+    ref = spec.reference_canonical
+    header_lines: list[str] = []
+    state_decls: list[tuple[str, int | None]] = []
+    step_line = "step map"
+    is_flow = False
+    for raw_ln in ref.splitlines():
+        ln = raw_ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        if ln.startswith(("system ", "format ", "round ")):
+            header_lines.append(ln)
+        elif ln.startswith("state "):
+            header_lines.append(ln)
+            body = ln[len("state "):].strip()
+            for part in body.split(","):
+                tok = part.strip()
+                m_arr = re.match(r"^([a-zA-Z_]\w*)\[(\d+)\](?:\s+cyclic)?$", tok)
+                if m_arr:
+                    state_decls.append((m_arr.group(1), int(m_arr.group(2))))
+                else:
+                    m_sc = re.match(r"^([a-zA-Z_]\w*)$", tok)
+                    if m_sc:
+                        state_decls.append((m_sc.group(1), None))
+        elif ln.startswith("step "):
+            step_line = ln
+            if not ln.startswith("step map"):
+                is_flow = True
+
+    if not state_decls:
+        return {}
+    prefix = "\n".join(header_lines) + "\n"
+    probes: dict[str, str] = {}
+    if is_flow:
+        body = "\n".join(
+            f"d/dt {name}[i] = 0 for i in 0..{sz - 1}" if sz is not None else f"d/dt {name} = 0"
+            for name, sz in state_decls
+        )
+        probes["zero_flow"] = f"{prefix}{body}\n{step_line}\n"
+    else:
+        id_body = "\n".join(
+            f"next {name}[i] = {name}[i] for i in 0..{sz - 1}" if sz is not None else f"next {name} = {name}"
+            for name, sz in state_decls
+        )
+        zero_body = "\n".join(
+            f"next {name}[i] = 0 for i in 0..{sz - 1}" if sz is not None else f"next {name} = 0"
+            for name, sz in state_decls
+        )
+        probes["identity_map"] = f"{prefix}{id_body}\n{step_line}\n"
+        probes["zero_map"] = f"{prefix}{zero_body}\n{step_line}\n"
+        # Final-value constant probe using initial_states[0] exact oracle value (catches saturation cheats)
+        try:
+            exp0 = spec.reference_fn([Fraction(v) for v in spec.initial_states[0]], spec.n_steps)
+            const_lines: list[str] = []
+            pos = 0
+            ok_const = True
+            for name, sz in state_decls:
+                if sz is None:
+                    v = exp0[pos]
+                    pos += 1
+                    frac = Fraction(float(v)).limit_denominator(10**6)
+                    lit = f"{frac.numerator}/{frac.denominator}" if frac.denominator != 1 else str(frac.numerator)
+                    const_lines.append(f"next {name} = {lit}")
+                else:
+                    for j in range(sz):
+                        v = exp0[pos]
+                        pos += 1
+                        frac = Fraction(float(v)).limit_denominator(10**6)
+                        lit = f"{frac.numerator}/{frac.denominator}" if frac.denominator != 1 else str(frac.numerator)
+                        const_lines.append(f"next {name}[{j}] = {lit}")
+            if ok_const and pos == len(exp0):
+                probes["final_const_map"] = prefix + "\n".join(const_lines) + f"\n{step_line}\n"
+        except Exception:
+            pass
+    return probes
+
+
+# Tasks where a comparison boundary is mathematically continuous (e.g., f(x) matches on both sides of ==)
+# so mutating cmplt <-> cmple cannot alter mathematical output on any real input.
+CONTINUOUS_CMP_ALLOWLIST: frozenset[str] = frozenset({
+    "cfta_cmp_07_piecewise_abs",
+    "cfta_cmp_08_abs_via_select",
+})
+
+
 def _audit_one_task(task_id: str) -> tuple[str, int, list[tuple[str, str]]]:
     auth = _AUTH
     task = _TASKS[task_id]
@@ -350,6 +465,60 @@ def _audit_one_task(task_id: str) -> tuple[str, int, list[tuple[str, str]]]:
         if mut_fmt != spec.reference_canonical and task.score(auth, f"```cfta\n{mut_fmt}```", tier="A").passed:
             issues.append(("format-mutation-passed", f".format {fmt} -> {alt_fmt} PASSED"))
 
+        # Astra F-01 guard: abs_tol must never dominate a nonzero expected output
+        if spec.abs_tol > 0:
+            for lane in spec.test_lanes:
+                for ev in spec.reference_fn(*lane):
+                    em = abs(to_mpf(ev) if isinstance(ev, Fraction) else mpmath.mpf(ev))
+                    if em > 0 and mpmath.mpf(spec.abs_tol) > mpmath.mpf("0.1") * em:
+                        issues.append(("abs-tol-dominates-output", f"lane={lane} |expected|={float(em):.3e} vs abs_tol={spec.abs_tol}"))
+                        break
+
+        # A1-12 guard: exact_bit_match EFT tasks must have reference_fn consistent with reference bits
+        if spec.exact_bit_match and spec.rel_tol == 0.0 and spec.abs_tol == 0.0:
+            all_check_lanes = list(spec.test_lanes) + extra_cfta_lanes(spec)
+            ref_bits = compute_cfta_reference_bits(auth, spec.reference_canonical, all_check_lanes)
+            for lane, lane_bits in zip(all_check_lanes, ref_bits):
+                ev_list = spec.reference_fn(*lane)
+                for idx, (rb, ev) in enumerate(zip(lane_bits, ev_list)):
+                    got_m = decode_to_mpf(auth, fmt, rb)
+                    exp_m = to_mpf(ev) if isinstance(ev, Fraction) else mpmath.mpf(ev)
+                    if got_m != exp_m:
+                        issues.append(("eft-ref-fn-mismatch", f"lane={lane} dep={idx} bits={got_m} != ref_fn={exp_m}"))
+                        break
+
+        # A1-03 guard: deleting any `abs rd, ra` (via passthrough `min rd, ra, ra`) must fail
+        ref_lines = spec.reference_canonical.splitlines(keepends=True)
+        for idx, ln in enumerate(ref_lines):
+            m_abs = re.match(r"^(\s*)abs\s+([a-zA-Z0-9_]+)\s*,\s*([a-zA-Z0-9_]+)(.*)$", ln)
+            if m_abs:
+                mut_lines = list(ref_lines)
+                mut_lines[idx] = f"{m_abs.group(1)}min {m_abs.group(2)}, {m_abs.group(3)}, {m_abs.group(3)}{m_abs.group(4)}"
+                if task.score(auth, f"```cfta\n{''.join(mut_lines)}```", tier="A").passed:
+                    issues.append(("cfta-dead-abs", f"line {idx + 1} (`{ln.strip()}`) passed when replaced with passthrough"))
+
+        # A1-04 / A1-03 guard: reducing repeat count by 1 on Newton tasks & cfta_mem_17 must fail
+        if (task_id.startswith("cfta_num_") and re.search(r"\b(recip_seed|rsqrt_seed)\b", spec.reference_canonical)) or task_id == "cfta_mem_17_two_pass_demean4":
+            for idx, ln in enumerate(ref_lines):
+                m_rep = re.match(r"^(\s*repeat\s+)(\d+)(.*)$", ln)
+                if m_rep and int(m_rep.group(2)) >= 2:
+                    n_less = int(m_rep.group(2)) - 1
+                    mut_lines = list(ref_lines)
+                    mut_lines[idx] = f"{m_rep.group(1)}{n_less}{m_rep.group(3)}"
+                    if task.score(auth, f"```cfta\n{''.join(mut_lines)}```", tier="A").passed:
+                        issues.append(("cfta-under-iterated-repeat", f"line {idx + 1} repeat {m_rep.group(2)} -> {n_less} PASSED"))
+
+        # A1-09 guard: mutating cmplt <-> cmple on cfta_cmp_* tasks must fail (except continuous allowlist)
+        if task_id.startswith("cfta_cmp_") and task_id not in CONTINUOUS_CMP_ALLOWLIST:
+            for idx, ln in enumerate(ref_lines):
+                m_cmp = re.match(r"^(\s*)(cmplt|cmple)(\b.*)$", ln)
+                if m_cmp:
+                    swapped = "cmple" if m_cmp.group(2) == "cmplt" else "cmplt"
+                    mut_lines = list(ref_lines)
+                    mut_lines[idx] = f"{m_cmp.group(1)}{swapped}{m_cmp.group(3)}"
+                    if task.score(auth, f"```cfta\n{''.join(mut_lines)}```", tier="A").passed:
+                        issues.append(("cfta-cmp-boundary-untested", f"line {idx + 1} {m_cmp.group(2)} -> {swapped} PASSED"))
+
         lanes = extra_cfta_lanes(spec)
         ref_bad = _eval_cfta_extra(auth, spec.reference_canonical, spec, lanes)
         if ref_bad:
@@ -358,6 +527,36 @@ def _audit_one_task(task_id: str) -> tuple[str, int, list[tuple[str, str]]]:
 
     spec = _CFTL_SPECS[task_id]
     ref = spec.reference_canonical
+
+    # A1-02 guard: trivial identity / zero / final-const probes on .cftl
+    for pname, pcode in _cftl_trivial_probes(spec, auth).items():
+        if task.score(auth, f"```cftl\n{pcode}```", tier="A").passed:
+            issues.append(("cftl-trivial-shortcut-passed", f"{pname} PASSED {task_id}"))
+
+    # Astra F-01 guard on .cftl: abs_tol must never dominate nonzero expected output
+    if spec.abs_tol > 0:
+        for init in spec.initial_states:
+            for ev in spec.reference_fn([Fraction(v) for v in init], spec.n_steps):
+                em = abs(to_mpf(ev) if isinstance(ev, Fraction) else mpmath.mpf(ev))
+                if em > 0 and mpmath.mpf(spec.abs_tol) > mpmath.mpf("0.1") * em:
+                    issues.append(("abs-tol-dominates-output", f"init={init} |expected|={float(em):.3e} vs abs_tol={spec.abs_tol}"))
+                    break
+
+    # A1-03 guard: single-op ablation on abs/min/max/minnum/maxnum/select in .cftl
+    for fn_name, start, end, args in _find_balanced_calls(
+        ref, frozenset({"abs", "min", "max", "minnum", "maxnum", "select"})
+    ):
+        repls: list[tuple[str, str]] = []
+        if fn_name == "abs" and len(args) == 1:
+            repls = [("drop-abs-pos", f"({args[0]})"), ("drop-abs-neg", f"(-({args[0]}))")]
+        elif fn_name in ("min", "max", "minnum", "maxnum") and len(args) == 2:
+            repls = [(f"drop-{fn_name}-arg0", f"({args[0]})"), (f"drop-{fn_name}-arg1", f"({args[1]})")]
+        elif fn_name == "select" and len(args) == 3:
+            repls = [("drop-select-true", f"({args[1]})"), ("drop-select-false", f"({args[2]})")]
+        for tag, rep_expr in repls:
+            mut_src = ref[:start] + rep_expr + ref[end:]
+            if task.score(auth, f"```cftl\n{mut_src}```", tier="A").passed:
+                issues.append(("cftl-dead-op", f"{tag} on `{ref[start:end]}` PASSED"))
 
     m_fmt = re.search(r"(?m)^\s*format\s+(\w+)", ref)
     if m_fmt:
@@ -488,7 +687,8 @@ def run_stress_audit(*, workers: int | None = None) -> dict[str, object]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Astra-style adversarial stress audit for benchmark_lmbench_v1")
-    ap.add_argument("--check", action="store_true", help="Exit nonzero if any shortcut, mutation, cross-hit, or ref failure occurs")
+    ap.add_argument("--check", action="store_true", help="Exit nonzero on any issue (default; kept for CLI compatibility)")
+    ap.add_argument("--allow-fail", action="store_true", help="Report issues without exiting nonzero")
     ap.add_argument("--workers", type=int, default=None)
     args = ap.parse_args(argv)
 
@@ -506,7 +706,7 @@ def main(argv: list[str] | None = None) -> int:
         f"0 shortcuts/mutations={len(issues) == 0}, "
         f"cross_hits={rep['expected_cross_hits']} expected / {len(uncross)} unexpected)"
     )
-    if args.check and (issues or uncross):
+    if (issues or uncross) and not args.allow_fail:
         return 1
     return 0
 

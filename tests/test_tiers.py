@@ -8,13 +8,18 @@ import pytest
 
 from cft_lmbench.authority import LANGUAGES, TIER_IDS, load_authority
 from cft_lmbench.tiers import (
+    ALL_TIER_IDS,
     CFTA_ALU_OPS,
     CFTA_CTRL_OPS,
     CFTL_BUILTINS,
     CFTL_KEYWORDS,
     CanonicalTokenLeakError,
+    apply_single_pair_swap,
     canonical_to_surface,
     get_tier_spec,
+    build_seeded_tier_spec,
+    present_tier_d_pairs,
+    resolve_tier_spec,
     surface_to_canonical,
 )
 from cft_lmbench.verify import extract_program, verify_cfta_tier, verify_cftl_tier
@@ -196,3 +201,86 @@ def test_negative_control_unclosed_think_refused():
     ext = extract_program("<think>still reasoning...\n```cftl\nsystem x\n```", expected_lang="cftl")
     assert not ext.ok
     assert ext.failure_code == "truncated-thinking"
+
+
+def test_a1_01_position_aware_cfta_aliases_and_cftl_system_name():
+    """User-defined .reg/.const/.slot aliases and .cftl system names must not false-positive in B/C."""
+    # .cfta Tier B: `.reg neg = r4` and operand `neg` are user aliases (MUST PASS)
+    spec_b = get_tier_spec("B", "cfta")
+    op_neg = spec_b.forward["neg"]
+    op_add = spec_b.forward["add"]
+    prog_b = (
+        f".format fp64\n"
+        f".deposits 1\n"
+        f".reg neg = r4\n"
+        f".const abs = 1.0\n"
+        f".slot add = 0\n"
+        f"{op_neg} neg, r0\n"
+        f"{op_add} r5, neg, abs\n"
+        f"deposit r5\n"
+        f"halt\n"
+    )
+    canon_b = surface_to_canonical(prog_b, "B", "cfta")
+    assert ".reg neg = r4" in canon_b
+    assert "neg neg, r0" in canon_b
+    assert "add r5, neg, abs" in canon_b
+
+    # .cfta Tier C: translated directive `.dir_04` with alias `neg` MUST PASS,
+    # whereas canonical opcode mnemonic `neg r4, r2` MUST still raise CanonicalTokenLeakError!
+    spec_c = get_tier_spec("C", "cfta")
+    d_fmt = spec_c.forward[".format"]
+    d_dep = spec_c.forward[".deposits"]
+    d_reg = spec_c.forward[".reg"]
+    f64 = spec_c.forward["fp64"]
+    c_neg = spec_c.forward["neg"]
+    c_dep = spec_c.forward["deposit"]
+    c_hlt = spec_c.forward["halt"]
+    prog_c_ok = (
+        f"{d_fmt} {f64}\n"
+        f"{d_dep} 1\n"
+        f"{d_reg} neg = r4\n"
+        f"{c_neg} neg, r0\n"
+        f"{c_dep} neg\n"
+        f"{c_hlt}\n"
+    )
+    canon_c = surface_to_canonical(prog_c_ok, "C", "cfta")
+    assert ".reg neg = r4" in canon_c
+    assert "neg neg, r0" in canon_c
+
+    prog_c_leak = (
+        f"{d_fmt} {f64}\n"
+        f"{d_dep} 1\n"
+        f"neg r4, r0\n"
+        f"{c_dep} r4\n"
+        f"{c_hlt}\n"
+    )
+    with pytest.raises(CanonicalTokenLeakError) as exc_leak:
+        surface_to_canonical(prog_c_leak, "C", "cfta")
+    assert "neg" in exc_leak.value.leaked
+
+    # .cftl Tier B/C: `system sin` (user system identifier) MUST PASS, while `sin(x)` leaks!
+    cftl_b = get_tier_spec("B", "cftl")
+    fn_sin = cftl_b.forward["sin"]
+    cftl_ok = f"system sin\nformat fp64\nround rne\nstate x\nnext x = {fn_sin}(x)\nstep map\n"
+    back_ok = surface_to_canonical(cftl_ok, "B", "cftl")
+    assert "system sin\n" in back_ok
+    assert "next x = sin(x)\n" in back_ok
+
+    cftl_bad = "system sin\nformat fp64\nround rne\nstate x\nnext x = sin(x)\nstep map\n"
+    with pytest.raises(CanonicalTokenLeakError) as exc_cftl:
+        surface_to_canonical(cftl_bad, "B", "cftl")
+    assert "sin" in exc_cftl.value.leaked
+
+
+def test_a1_08_uppercase_cfta_single_pair_swap_and_seeded_tier_spec():
+    """apply_single_pair_swap handles uppercase .cfta mnemonics; seeded TierSpec resolves cleanly."""
+    upper_cfta = ".format fp64\n.deposits 1\nADD r3, r0, r1\ndeposit r3\nhalt\n"
+    swapped = apply_single_pair_swap(upper_cfta, ("add", "sub"), "cfta")
+    assert "sub r3, r0, r1" in swapped
+    assert ("add", "sub") in present_tier_d_pairs(upper_cfta, "cfta")
+
+    spec = build_seeded_tier_spec("B", "cftl", seed=2026)
+    assert resolve_tier_spec(spec, "cftl") is spec
+    surf = canonical_to_surface(SAMPLE_CFTL_TRIG, spec, "cftl")
+    assert surface_to_canonical(surf, spec, "cftl") == SAMPLE_CFTL_TRIG
+    assert set(ALL_TIER_IDS) == {"A", "A+", "B", "C", "D"}

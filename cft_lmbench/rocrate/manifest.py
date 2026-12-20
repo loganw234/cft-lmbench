@@ -61,6 +61,14 @@ SECRET_CONTENT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private_key_header", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
 )
 
+# Host-path & RFC1918 private LAN IP patterns refused inside generated artifacts & structured JSONs (A2-04).
+HOST_HYGIENE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("wsl_host_user_path", re.compile(r"/mnt/[a-zA-Z]/Users/[^/\s\"']+")),
+    ("win_host_user_path", re.compile(r"[A-Za-z]:\\Users\\[^\\\s\"']+")),
+    ("agent_scratch_path", re.compile(r"\.gemini/antigravity/brain/[0-9a-f-]{8,}")),
+    ("private_lan_ip_url", re.compile(r"https?://(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)\b")),
+)
+
 TEXT_SCAN_SUFFIXES: frozenset[str] = frozenset(
     {
         ".py", ".sh", ".md", ".txt", ".json", ".jsonl", ".yaml", ".yml",
@@ -69,7 +77,6 @@ TEXT_SCAN_SUFFIXES: frozenset[str] = frozenset(
 )
 
 TAR_SCAN_MAX_ARCHIVE_BYTES = 256 * 1024 * 1024
-TAR_SCAN_MAX_MEMBER_BYTES = 8 * 1024 * 1024
 
 VOLATILE_GIT_STAT_CACHES: frozenset[str] = frozenset(
     {
@@ -128,7 +135,16 @@ def is_core_experiment_path(rel_posix: str) -> bool:
 
 def _iter_crate_files(crate_dir: Path) -> list[tuple[str, Path]]:
     root = crate_dir.resolve()
-    items = [(p.relative_to(root).as_posix(), p) for p in root.rglob("*") if p.is_file()]
+    items: list[tuple[str, Path]] = []
+    for p in root.rglob("*"):
+        if p.is_symlink():
+            rel = p.relative_to(root).as_posix()
+            raise CrateIntegrityError(
+                f"Symlink forbidden inside sealed crate: {rel}",
+                code="crate-symlink-forbidden",
+            )
+        if p.is_file():
+            items.append((p.relative_to(root).as_posix(), p))
     items.sort(key=lambda pair: pair[0])
     return items
 
@@ -142,19 +158,51 @@ def _scan_text_for_secrets(text: str, rel: str) -> None:
             )
 
 
+def _needs_host_hygiene_check(rel: str) -> bool:
+    if rel in ("validate.sh", "REPRODUCE.md"):
+        return True
+    if rel.startswith(("artifacts/", "environment/")):
+        return True
+    if rel.startswith("source/cft-lmbench/docs/") and rel.endswith(".json"):
+        return True
+    if rel.startswith("source/cft-lmbench/results/") and rel.endswith("/summary.json"):
+        return True
+    return False
+
+
+def _scan_text_for_host_hygiene(text: str, rel: str) -> None:
+    for label, pat in HOST_HYGIENE_PATTERNS:
+        if pat.search(text):
+            raise CrateSecretLeakError(
+                f"Host-specific path or private LAN IP ({label}) detected in published artifact: {rel}",
+                code="crate-host-path-leak",
+            )
+    if rel == "validate.sh" and "/root/cft-llm-work/" in text:
+        raise CrateSecretLeakError(
+            f"Hardcoded host venv path detected in {rel}",
+            code="crate-host-path-leak",
+        )
+
+
 def _is_forbidden_member_name(name: str) -> bool:
     base = Path(name).name
     return base in FORBIDDEN_FILENAMES or any(base.endswith(sfx) for sfx in FORBIDDEN_SUFFIXES)
 
 
 def scan_for_leaks(crate_dir: Path) -> list[str]:
-    """Refuse secret files, API key literals, or build caches inside the crate (including tarballs)."""
+    """Refuse symlinks, secret files, API keys, host-path leaks, or caches (including streamed tarballs)."""
     root = crate_dir.resolve()
     checked = 0
     tar_members_checked = 0
     skipped_large_tars = 0
+    skipped_tar_members = 0
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root).as_posix()
+        if p.is_symlink():
+            raise CrateSecretLeakError(
+                f"Symlink forbidden inside crate: {rel}",
+                code="crate-symlink-forbidden",
+            )
         parts = rel.split("/")
         if p.is_dir():
             if p.name in FORBIDDEN_DIRS:
@@ -181,6 +229,11 @@ def scan_for_leaks(crate_dir: Path) -> list[str]:
                 with tarfile.open(p, "r:gz") as tf:
                     for member in tf.getmembers():
                         mrel = f"{rel}!{member.name}"
+                        if member.issym() or member.islnk():
+                            raise CrateSecretLeakError(
+                                f"Symlink/hardlink member forbidden inside tarball: {mrel}",
+                                code="crate-symlink-forbidden",
+                            )
                         if any(part in FORBIDDEN_DIRS for part in Path(member.name).parts):
                             raise CrateSecretLeakError(
                                 f"Forbidden cache directory found inside tarball: {mrel}",
@@ -193,31 +246,40 @@ def scan_for_leaks(crate_dir: Path) -> list[str]:
                                 f"Forbidden secret/env file found inside tarball: {mrel}",
                                 code="crate-secret-leak",
                             )
-                        if (
-                            Path(member.name).suffix.lower() in TEXT_SCAN_SUFFIXES
-                            and member.size <= TAR_SCAN_MAX_MEMBER_BYTES
-                        ):
+                        if Path(member.name).suffix.lower() in TEXT_SCAN_SUFFIXES:
                             fh = tf.extractfile(member)
                             if fh is None:
+                                skipped_tar_members += 1
                                 continue
                             tar_members_checked += 1
-                            _scan_text_for_secrets(fh.read().decode("utf-8", errors="ignore"), mrel)
+                            check_hygiene = member.name.endswith("/summary.json") or member.name.endswith("summary.json")
+                            # Stream line-by-line so >8 MiB transcripts are scanned 100% (A2-11)
+                            for raw_line in fh:
+                                line = raw_line.decode("utf-8", errors="ignore")
+                                _scan_text_for_secrets(line, mrel)
+                                if check_hygiene:
+                                    _scan_text_for_host_hygiene(line, mrel)
             except CrateSecretLeakError:
                 raise
             except (tarfile.TarError, OSError):
                 continue
             continue
 
-        if p.suffix.lower() in TEXT_SCAN_SUFFIXES and p.stat().st_size <= 4 * 1024 * 1024:
+        if p.suffix.lower() in TEXT_SCAN_SUFFIXES:
             checked += 1
+            check_hygiene = _needs_host_hygiene_check(rel)
             try:
-                text = p.read_text(encoding="utf-8", errors="ignore")
+                with p.open("r", encoding="utf-8", errors="ignore") as fh:
+                    for line in fh:
+                        _scan_text_for_secrets(line, rel)
+                        if check_hygiene:
+                            _scan_text_for_host_hygiene(line, rel)
             except OSError:
                 continue
-            _scan_text_for_secrets(text, rel)
     return [
         f"scanned_text_files={checked}",
         f"scanned_tar_members={tar_members_checked}",
+        f"skipped_tar_members={skipped_tar_members}",
         f"skipped_large_tarballs={skipped_large_tars}",
     ]
 
@@ -361,7 +423,14 @@ def verify_manifests(crate_dir: Path) -> dict[str, Any]:
 
     recomputed_payload_hashes: dict[str, str] = {}
     recomputed_core_hashes: dict[str, str] = {}
+    recomputed_payload_bytes = 0
     for rel, meta in sorted(expected_payload.items()):
+        actual_size = actual_payload_files[rel].stat().st_size
+        if "bytes" in meta and int(meta["bytes"]) != actual_size:
+            raise CrateIntegrityError(
+                f"Payload byte-size mismatch for {rel}: expected {meta['bytes']}, got {actual_size}",
+                code="crate-manifest-mismatch",
+            )
         actual_hash = sha256_file(actual_payload_files[rel])
         if actual_hash != meta["sha256"]:
             raise CrateIntegrityError(
@@ -369,6 +438,7 @@ def verify_manifests(crate_dir: Path) -> dict[str, Any]:
                 code="crate-manifest-mismatch",
             )
         recomputed_payload_hashes[rel] = actual_hash
+        recomputed_payload_bytes += actual_size
         if is_core_experiment_path(rel):
             recomputed_core_hashes[rel] = actual_hash
 
@@ -379,13 +449,28 @@ def verify_manifests(crate_dir: Path) -> dict[str, Any]:
             code="crate-manifest-mismatch",
         )
     recomputed_core_digest = canonical_digest(recomputed_core_hashes)
-    if "core_experiment_sha256" in payload_m and recomputed_core_digest != payload_m["core_experiment_sha256"]:
+    if recomputed_core_digest != payload_m.get("core_experiment_sha256"):
         raise CrateIntegrityError(
             "core_experiment_sha256 digest does not match core files table",
             code="crate-manifest-mismatch",
         )
+    if int(payload_m.get("file_count", -1)) != len(recomputed_payload_hashes):
+        raise CrateIntegrityError(
+            f"payload_manifest.json file_count mismatch: {payload_m.get('file_count')} != {len(recomputed_payload_hashes)}",
+            code="crate-manifest-mismatch",
+        )
+    if "core_file_count" in payload_m and int(payload_m["core_file_count"]) != len(recomputed_core_hashes):
+        raise CrateIntegrityError(
+            f"payload_manifest.json core_file_count mismatch: {payload_m['core_file_count']} != {len(recomputed_core_hashes)}",
+            code="crate-manifest-mismatch",
+        )
+    if int(payload_m.get("total_bytes", -1)) != recomputed_payload_bytes:
+        raise CrateIntegrityError(
+            f"payload_manifest.json total_bytes mismatch: {payload_m.get('total_bytes')} != {recomputed_payload_bytes}",
+            code="crate-manifest-mismatch",
+        )
 
-    # 2. Verify Tier-2 crate seal manifest
+    # 2. Verify Tier-2 crate seal manifest (including all metadata fields, A2-12)
     actual_all_files = {
         rel: p
         for rel, p in _iter_crate_files(root)
@@ -403,7 +488,14 @@ def verify_manifests(crate_dir: Path) -> dict[str, Any]:
         )
 
     recomputed_all_hashes: dict[str, str] = {}
+    recomputed_all_bytes = 0
     for rel, meta in sorted(expected_all.items()):
+        actual_size = actual_all_files[rel].stat().st_size
+        if "bytes" in meta and int(meta["bytes"]) != actual_size:
+            raise CrateIntegrityError(
+                f"Crate byte-size mismatch for {rel}: expected {meta['bytes']}, got {actual_size}",
+                code="crate-manifest-mismatch",
+            )
         actual_hash = sha256_file(actual_all_files[rel])
         if actual_hash != meta["sha256"]:
             raise CrateIntegrityError(
@@ -411,6 +503,7 @@ def verify_manifests(crate_dir: Path) -> dict[str, Any]:
                 code="crate-manifest-mismatch",
             )
         recomputed_all_hashes[rel] = actual_hash
+        recomputed_all_bytes += actual_size
 
     recomputed_crate_digest = canonical_digest(recomputed_all_hashes)
     if recomputed_crate_digest != crate_m.get("crate_manifest_sha256"):
@@ -421,6 +514,35 @@ def verify_manifests(crate_dir: Path) -> dict[str, Any]:
     if crate_m.get("payload_manifest_sha256") != recomputed_payload_digest:
         raise CrateIntegrityError(
             "crate_manifest.json payload_manifest_sha256 disagrees with payload_manifest.json",
+            code="crate-manifest-mismatch",
+        )
+    if crate_m.get("core_experiment_sha256") != recomputed_core_digest:
+        raise CrateIntegrityError(
+            "crate_manifest.json core_experiment_sha256 disagrees with recomputed core digest",
+            code="crate-manifest-mismatch",
+        )
+    if int(crate_m.get("file_count", -1)) != len(recomputed_all_hashes):
+        raise CrateIntegrityError(
+            f"crate_manifest.json file_count mismatch: {crate_m.get('file_count')} != {len(recomputed_all_hashes)}",
+            code="crate-manifest-mismatch",
+        )
+    if int(crate_m.get("total_bytes", -1)) != recomputed_all_bytes:
+        raise CrateIntegrityError(
+            f"crate_manifest.json total_bytes mismatch: {crate_m.get('total_bytes')} != {recomputed_all_bytes}",
+            code="crate-manifest-mismatch",
+        )
+    actual_audits = sorted(
+        rel for rel in actual_all_files
+        if rel.startswith("audits/reports/") and rel.endswith(".audit.md") and "/" not in rel[len("audits/reports/") :]
+    )
+    if int(crate_m.get("registered_audit_count", -1)) != len(actual_audits):
+        raise CrateIntegrityError(
+            f"crate_manifest.json registered_audit_count mismatch: {crate_m.get('registered_audit_count')} != {len(actual_audits)}",
+            code="crate-manifest-mismatch",
+        )
+    if sorted(crate_m.get("registered_audits", [])) != actual_audits:
+        raise CrateIntegrityError(
+            f"crate_manifest.json registered_audits list disagrees with audits/reports/",
             code="crate-manifest-mismatch",
         )
 

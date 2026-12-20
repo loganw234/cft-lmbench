@@ -40,7 +40,7 @@ mechanical_checks:
     exit_code: 0
     observed_summary: "<REPLACE_OBSERVED_VALIDATE_SUMMARY>"
   - check_id: "PYTEST_SUITE"
-    command: "PYTHONDONTWRITEBYTECODE=1 CFT_FP256_DIR=source/cft-fp256 PYTHONPATH=source/cft-lmbench python3 -B -m pytest source/cft-lmbench/tests"
+    command: "PYTHONDONTWRITEBYTECODE=1 CFT_FP256_DIR=\"$PWD/source/cft-fp256\" PYTHONPATH=\"$PWD/source/cft-lmbench\" python3 -B -m pytest -p no:cacheprovider source/cft-lmbench/tests"
     status: "PASS"
     exit_code: 0
     observed_summary: "<REPLACE_OBSERVED_PYTEST_SUMMARY>"
@@ -70,10 +70,10 @@ claim_verifications:
     evidence_paths: ["source/cft-lmbench/cft_lmbench/verify.py"]
     notes: "<REPLACE_NOTES_FOR_C04>"
   - claim_id: "C-05"
-    claim_summary: "Hardened v1.1 rescoring reproducibility across all 5,672 archived completions"
+    claim_summary: "Hardened v1.2 rescoring reproducibility across archived completions"
     status: "SUPPORTED"
     verification_method: "MECHANICAL_RECOMPUTATION"
-    evidence_paths: ["artifacts/evals/completions-archive.tar.gz", "source/cft-lmbench/docs/v1_0_vs_v1_1_rescore_delta.json"]
+    evidence_paths: ["artifacts/evals/completions-archive.tar.gz", "source/cft-lmbench/docs/mechanistic_diagnostics.json"]
     notes: "<REPLACE_NOTES_FOR_C05>"
   - claim_id: "C-06"
     claim_summary: "Authority-backed 11-bucket failure decomposition, friction calibration, and Tier B/C self-catch"

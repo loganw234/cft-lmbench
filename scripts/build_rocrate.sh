@@ -19,15 +19,15 @@ if [ -z "$PYTHON" ]; then
 fi
 
 PROFILE="audit"
-VERSION="1.1.0"
+VERSION="1.2.0"
 OUT_BASE="/root/cft-llm-work/ro-crate"
 EXTRA_ARGS=()
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --profile) PROFILE="$2"; shift 2 ;;
-        --version) VERSION="$2"; shift 2 ;;
-        --out-base) OUT_BASE="$2"; shift 2 ;;
+        --profile)  [ $# -ge 2 ] || { echo "FATAL: --profile requires an argument" >&2; exit 2; }; PROFILE="$2"; shift 2 ;;
+        --version)  [ $# -ge 2 ] || { echo "FATAL: --version requires an argument" >&2; exit 2; }; VERSION="$2"; shift 2 ;;
+        --out-base) [ $# -ge 2 ] || { echo "FATAL: --out-base requires an argument" >&2; exit 2; }; OUT_BASE="$2"; shift 2 ;;
         *) EXTRA_ARGS+=("$1"); shift ;;
     esac
 done

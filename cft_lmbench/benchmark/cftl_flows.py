@@ -276,7 +276,7 @@ d/dt v = -(a * x) - b * x * x * x - d * v * abs(v)
 step rk4, h = 1/16
 """,
         n_steps=4,
-        initial_states=((Fraction(1), Fraction(1, 2)), (Fraction(-1), Fraction(1))),
+        initial_states=((Fraction(1), Fraction(1, 2)), (Fraction(-1), Fraction(1)), (Fraction(1), Fraction(-1))),
         reference_fn=rk4_oracle(
             lambda s: [s[1], -s[0] - mpmath.mpf("0.5") * s[0] ** 3 - mpmath.mpf("0.25") * s[1] * abs(s[1])],
             Fraction(1, 16),
@@ -522,7 +522,7 @@ d/dt v = u - v / 4
 step rk4, h = 1/16
 """,
         n_steps=4,
-        initial_states=((Fraction(2), Fraction(0)), (Fraction(-1, 4), Fraction(1, 2))),
+        initial_states=((Fraction(2), Fraction(0)), (Fraction(-2), Fraction(0)), (Fraction(-1, 4), Fraction(1, 2))),
         reference_fn=rk4_oracle(
             lambda s: [s[1], min(mpmath.mpf(1), max(mpmath.mpf(-1), -(2 * s[0] + s[1]))) - s[1] / 4],
             Fraction(1, 16),
@@ -694,7 +694,11 @@ d/dt z = -(beta * y)
 step rk4, h = 1/64
 """,
         n_steps=4,
-        initial_states=((Fraction(1, 2), Fraction(0), Fraction(-1, 2)),),
+        initial_states=(
+            (Fraction(1, 2), Fraction(0), Fraction(-1, 2)),
+            (Fraction(3, 2), Fraction(0), Fraction(-1, 2)),
+            (Fraction(-3, 2), Fraction(0), Fraction(1, 2)),
+        ),
         reference_fn=rk4_oracle(
             lambda s: [
                 9 * (s[1] - s[0] - (-mpmath.mpf(5) / 7 * s[0] + (-mpmath.mpf(8) / 7 + mpmath.mpf(5) / 7) * (abs(s[0] + 1) - abs(s[0] - 1)) / 2)),
@@ -712,7 +716,7 @@ step rk4, h = 1/64
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "for a switched-regime 3D flow with states (x, y, z): "
-            "let gain = select(x < y, cosine(z), sine(z)); "
+            "let gain = cosine(z) if x < y else sine(z); "
             "dx/dt = gain - x / 2, dy/dt = fused-multiply-add(x, y, -z) / 4, dz/dt = minimum(x, y) - z / 2. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
@@ -728,7 +732,11 @@ d/dt z = min(x, y) - z / 2
 step rk4, h = 1/16
 """,
         n_steps=4,
-        initial_states=((Fraction(0), Fraction(1), Fraction(1, 2)), (Fraction(2), Fraction(1), Fraction(1, 2))),
+        initial_states=(
+            (Fraction(0), Fraction(1), Fraction(1, 2)),
+            (Fraction(2), Fraction(1), Fraction(1, 2)),
+            (Fraction(1), Fraction(1), Fraction(1, 2)),
+        ),
         reference_fn=rk4_oracle(
             lambda s: [
                 (mpmath.cos(s[2]) if s[0] < s[1] else mpmath.sin(s[2])) - s[0] / 2,

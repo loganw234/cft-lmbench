@@ -24,7 +24,12 @@ class CftaRequirements:
 
     required_live_op_groups: tuple[frozenset[str], ...] = ()
     required_reachable_ops: tuple[frozenset[str], ...] = ()
+    forbidden_live_ops: frozenset[str] = frozenset()
     require_scratch_in_loop: bool = False
+    require_live_in_quiet: bool = False
+    min_loop_depth: int = 0
+    require_ops_in_loop: tuple[frozenset[str], ...] = ()
+    passthrough_ablation: bool = False
     dynamic_ablation: bool = True
 
 
@@ -337,6 +342,82 @@ def _build_ablated_program(
         return None
 
 
+def _compute_cfta_quiet_ranges(decoded: list[dict[str, Any]]) -> list[tuple[int, int]]:
+    stack: list[int] = []
+    ranges: list[tuple[int, int]] = []
+    for item in decoded:
+        m = item["mnemonic"]
+        if m == "quiet":
+            stack.append(item["idx"])
+        elif m == "endquiet" and stack:
+            ranges.append((stack.pop(), item["idx"]))
+    return ranges
+
+
+def _build_passthrough_ablated_program(
+    auth: Authority,
+    img: Any,
+    decoded: list[dict[str, Any]],
+    grp: frozenset[str],
+    *,
+    operand_slot: int = 0,
+) -> Any | None:
+    """Replace ALU ops in `grp` with bit-exact passthrough copy `select rd, src, src, src`.
+
+    Defeats identity-op cheats like `ior r4, r3, r31` (A1-05) where deleting `ior` leaves
+    `r4 = 0`, yet replacing `ior` with a direct copy of `r3` leaves deposits bit-identical.
+    """
+    select_op = auth.asm.OP_BY_NAME["select"]
+    op_fields_map = getattr(auth.asm, "OP_FIELDS", {})
+    new_insns: list[int] = []
+    replaced_any = False
+
+    for i, item in enumerate(decoded):
+        d = item["d"]
+        if item["mnemonic"] not in grp or d["ctrl"]:
+            new_insns.append(img.insns[i])
+            continue
+        used_fields = op_fields_map.get(int(d["op"]), ("ra", "rb", "rc"))
+        srcs = list(auth.asm.sources(d))
+        field_srcs = [
+            (reg_idx, is_const)
+            for fname, (reg_idx, is_const) in zip(("ra", "rb", "rc"), srcs)
+            if fname in used_fields
+        ]
+        if operand_slot >= len(field_srcs):
+            return None
+        src_idx, is_const = field_srcs[operand_slot]
+        if is_const:
+            # Constant passthrough can't be encoded trivially if kx; skip this slot cleanly.
+            return None
+        copy_word = auth.asm.encode(
+            select_op,
+            rd=int(d["rd"]),
+            ra=int(src_idx),
+            rb=int(src_idx),
+            rc=int(src_idx),
+            ctrl=False,
+        )
+        new_insns.append(copy_word)
+        replaced_any = True
+
+    if not replaced_any:
+        return None
+    ab_img = auth.asm.Image(
+        img.fmt,
+        new_insns,
+        consts=img.consts,
+        max_deposits=img.max_deposits,
+        flags=img.flags,
+        scratch_depth=img.scratch_depth,
+        scratch_io=img.scratch_io,
+    )
+    try:
+        return auth.seq.Program.from_bytes(ab_img.to_bytes(), scratch_depth=ab_img.scratch_depth)
+    except auth.seq.ProgramError:
+        return None
+
+
 def check_cfta_requirements(
     auth: Authority,
     img: Any,
@@ -348,12 +429,28 @@ def check_cfta_requirements(
     orig_res: Any,
     insn_budget: int = 200_000,
 ) -> tuple[bool, str | None, str]:
-    """Validate explicit .cfta prompt requirements via static backward slicing & fail-closed dynamic ablation."""
-    if not (req.required_live_op_groups or req.required_reachable_ops or req.require_scratch_in_loop):
+    """Validate explicit .cfta prompt requirements via static backward slicing & dynamic ablation."""
+    if not (
+        req.required_live_op_groups
+        or req.required_reachable_ops
+        or req.forbidden_live_ops
+        or req.require_scratch_in_loop
+        or req.require_live_in_quiet
+        or req.min_loop_depth > 0
+        or req.require_ops_in_loop
+    ):
         return True, None, ""
 
-    live_ops, _live_indices, live_scratch_indices, reachable_ops, loop_ranges = analyze_cfta_liveness(auth, img)
+    live_ops, live_indices, live_scratch_indices, reachable_ops, loop_ranges = analyze_cfta_liveness(auth, img)
     decoded = _decode_cfta_insns(auth, img)
+
+    bad_forbidden = live_ops & req.forbidden_live_ops
+    if bad_forbidden:
+        return (
+            False,
+            "requirement-forbidden-op",
+            f"prompt forbids live substitute opcode(s) {sorted(bad_forbidden)}",
+        )
 
     for grp in req.required_reachable_ops:
         if not (reachable_ops & grp):
@@ -385,6 +482,48 @@ def check_cfta_requirements(
                 "prompt requires live scratch access inside a repeat loop (trip >= 2)",
             )
 
+    if req.require_live_in_quiet:
+        quiet_ranges = _compute_cfta_quiet_ranges(decoded)
+        found_in_quiet = any(
+            any(lo < k < hi for k in live_indices) for lo, hi in quiet_ranges
+        )
+        if not found_in_quiet:
+            return (
+                False,
+                "requirement-quiet-empty",
+                "prompt requires at least one live computation inside quiet..endquiet",
+            )
+
+    if req.min_loop_depth >= 2:
+        live_loops = [
+            (lo, hi)
+            for lo, hi in loop_ranges
+            if int(decoded[lo]["d"]["imm"]) >= 2 and lo in live_indices
+        ]
+        max_depth = 0
+        for lo, hi in live_loops:
+            depth = 1 + sum(1 for o_lo, o_hi in live_loops if o_lo < lo and hi < o_hi)
+            max_depth = max(max_depth, depth)
+        if max_depth < req.min_loop_depth:
+            return (
+                False,
+                "requirement-loop-nesting",
+                f"prompt requires nested live repeat loops of depth >= {req.min_loop_depth} (got {max_depth})",
+            )
+
+    for grp in req.require_ops_in_loop:
+        found_op = any(
+            int(decoded[lo]["d"]["imm"]) >= 2
+            and any(lo < k < hi and decoded[k]["mnemonic"] in grp for k in live_indices)
+            for lo, hi in loop_ranges
+        )
+        if not found_op:
+            return (
+                False,
+                "requirement-op-in-loop",
+                f"prompt requires live {sorted(grp)} inside a repeat loop (trip >= 2)",
+            )
+
     if req.dynamic_ablation and req.required_live_op_groups:
         if orig_res is None or orig_res.status != 0:
             return (
@@ -395,34 +534,47 @@ def check_cfta_requirements(
         has_store_group = any(g <= frozenset({"stl", "stx"}) for g in req.required_live_op_groups)
         for grp in req.required_live_op_groups:
             if has_store_group and grp <= frozenset({"ldl", "ldx"}):
-                # Ablating the scratch-store group already tests the full store->scratch->load
-                # channel (loads then read zero-initialized scratch memory) without falsely
-                # rejecting valid same-register `stl rX, s; ldl rX, s` round-trips.
                 continue
-            ab_prog = _build_ablated_program(auth, img, decoded, grp)
-            if ab_prog is None:
-                continue
-            try:
-                ab_res = auth.seq.run(
-                    ab_prog,
-                    list(a_bits),
-                    list(b_bits),
-                    c=list(c_bits),
-                    scratch_depth=img.scratch_depth,
-                    insn_budget=insn_budget,
-                )
-            except Exception:
-                # Ablation failed/crashed -> group was load-bearing.
-                continue
-            if (
-                ab_res.status == orig_res.status
-                and list(ab_res.counts) == list(orig_res.counts)
-                and list(ab_res.deposits) == list(orig_res.deposits)
-            ):
+            ab_candidates: list[tuple[str, Any]] = []
+            ab_del = _build_ablated_program(auth, img, decoded, grp)
+            if ab_del is not None:
+                ab_candidates.append(("deleting", ab_del))
+            if req.passthrough_ablation:
+                for slot in (0, 1):
+                    ab_pt = _build_passthrough_ablated_program(auth, img, decoded, grp, operand_slot=slot)
+                    if ab_pt is not None:
+                        ab_candidates.append((f"replacing with operand[{slot}] passthrough", ab_pt))
+            if not ab_candidates:
                 return (
                     False,
-                    "requirement-vacuous-op",
-                    f"deleting required opcode group {sorted(grp)} left every deposit bit-identical across all {len(a_bits)} test lanes",
+                    "requirement-ablation-inconclusive",
+                    f"could not construct valid ablated program for required opcode group {sorted(grp)}",
                 )
+            for mode_desc, ab_prog in ab_candidates:
+                try:
+                    ab_res = auth.seq.run(
+                        ab_prog,
+                        list(a_bits),
+                        list(b_bits),
+                        c=list(c_bits),
+                        scratch_depth=img.scratch_depth,
+                        insn_budget=insn_budget,
+                    )
+                except Exception as exc:
+                    return (
+                        False,
+                        "requirement-ablation-inconclusive",
+                        f"ablated execution failed ({type(exc).__name__}: {exc}) for required opcode group {sorted(grp)}",
+                    )
+                if (
+                    ab_res.status == orig_res.status
+                    and list(ab_res.counts) == list(orig_res.counts)
+                    and list(ab_res.deposits) == list(orig_res.deposits)
+                ):
+                    return (
+                        False,
+                        "requirement-vacuous-op",
+                        f"{mode_desc} required opcode group {sorted(grp)} left every deposit bit-identical across all {len(a_bits)} test lanes",
+                    )
 
     return True, None, ""

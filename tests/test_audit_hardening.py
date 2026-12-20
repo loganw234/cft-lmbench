@@ -253,7 +253,22 @@ halt
 ```"""
     v_act = t_act.score(auth, cheat_act, tier="A")
     assert not v_act.passed
-    assert v_act.failure_code == "requirement-missing-live-op"
+    assert v_act.failure_code == "requirement-forbidden-op"
+
+    # 3b. Dead setact without select fails requirement-missing-live-op; self-cancelling setact fails requirement-vacuous-op
+    cheat_act_dead = """\
+```cfta
+.format   fp64
+.deposits 1
+setact    r0
+actall
+add       r4, r0, r1
+deposit   r4
+halt
+```"""
+    v_act_dead = t_act.score(auth, cheat_act_dead, tier="A")
+    assert not v_act_dead.passed
+    assert v_act_dead.failure_code in ("requirement-missing-live-op", "oracle-mismatch")
 
     # 4. Float `abs` instead of bit-op `iand` fails cfta_num_01_bit_abs_add
     t_bit = tasks_by_id["cfta_num_01_bit_abs_add"]
@@ -376,7 +391,28 @@ halt
 ```"""
     v_m07 = t_mem07.score(auth, unrolled_07, tier="A")
     assert not v_m07.passed
-    assert v_m07.failure_code == "requirement-scratch-in-loop"
+    assert v_m07.failure_code == "requirement-missing-live-op"
+
+    # Also verify requirement-scratch-in-loop fires when repeat IS live outside the unrolled scratch access!
+    split_loop_07 = """\
+```cfta
+.format   fp64
+.deposits 1
+stx       r0, r3, +1
+stx       r0, r3, +1
+stx       r0, r3, +1
+stx       r0, r3, +1
+sub       r3, r3, r3
+ldx       r5, r3, +1
+repeat 4
+  add     r4, r4, r5
+endrep
+deposit   r4
+halt
+```"""
+    v_m07_split = t_mem07.score(auth, split_loop_07, tier="A")
+    assert not v_m07_split.passed
+    assert v_m07_split.failure_code == "requirement-scratch-in-loop"
 
 
 def test_extract_fails_closed_on_post_fence_length_truncation_and_odd_fences():
@@ -411,9 +447,9 @@ def test_stats_mcnemar_no_underflow_and_full_precision():
 
 
 def test_tier_d_prompts_unambiguous_and_250_user_prompts_clean():
-    """v1.1 prompts must have zero Tier-D double-swap cross-refs and zero technical canonical tokens in user prompts."""
-    assert PROMPT_VERSION == "lmbench-v1.1"
-    assert SUITE_VERSION == "lmbench-v1.1"
+    """v1.2 prompts must have zero Tier-D double-swap cross-refs and zero canonical syntax/token leaks."""
+    assert PROMPT_VERSION == "lmbench-v1.2"
+    assert SUITE_VERSION == "lmbench-v1.2"
 
     p_cftl_d = cftl_spec_for_tier("D")
     p_cfta_d = cfta_spec_for_tier("D")
@@ -432,6 +468,16 @@ def test_tier_d_prompts_unambiguous_and_250_user_prompts_clean():
     cftl_tech = (set(CFTL_BUILTINS) | set(CFTL_KEYWORDS) | set(CFTL_FORMATS) | set(CFTL_ROUNDS) | set(CFTL_INTEGRATORS)) - english
     cfta_tech = (set(CFTA_ALU_OPS) | set(CFTA_CTRL_OPS) | set(CFTA_DIRECTIVES) | set(CFTA_FORMATS) | set(CFTA_ROUNDS)) - english
 
+    # A1-11: also ban literal language syntax fragments, assembly instructions, and canonical-prefix identifiers
+    syntax_leak_res = [
+        re.compile(r"\b(?:select|min|max|rsqrt|expm1|log1p|pown|rootn|minnum|maxnum|exp2|log2)\s*\(", re.IGNORECASE),
+        re.compile(r"\b(?:expm1|log1p|pown|rootn|minnum|maxnum|exp2|log2)_[a-z0-9_]+\b", re.IGNORECASE),
+        re.compile(r"\b(?:add|sub|mul|abs|neg|min|max)\s+r[0-9]+\b", re.IGNORECASE),
+        re.compile(r"\brepeat\s+[0-9]+\b", re.IGNORECASE),
+        re.compile(r"\bstate\s+[a-z][a-z0-9_]*\s*\[\s*[0-9]+\s*\]\s+cyclic\b", re.IGNORECASE),
+        re.compile(r"\baug_(?:sum|err)\b", re.IGNORECASE),
+    ]
+
     leaks = []
     for t in build_benchmark_v1():
         toks = cftl_tech if t.language == "cftl" else cfta_tech
@@ -439,7 +485,11 @@ def test_tier_d_prompts_unambiguous_and_250_user_prompts_clean():
             pat = (r"(?<!\w)" + re.escape(w) + r"\b") if w.startswith(".") else (r"\b" + re.escape(w) + r"\b")
             if re.search(pat, t.prompt, re.IGNORECASE):
                 leaks.append((t.task_id, w))
-    assert leaks == [], f"canonical token(s) leaked in user prompts: {leaks}"
+        for rx in syntax_leak_res:
+            m = rx.search(t.prompt)
+            if m:
+                leaks.append((t.task_id, f"syntax:{m.group(0)}"))
+    assert leaks == [], f"canonical token/syntax leak(s) in user prompts: {leaks}"
 
 
 def test_authority_tree_integrity_negative_controls(tmp_path):
@@ -623,3 +673,155 @@ def test_r10_cli_cpu_import_and_inert_interpreter_refusal(tmp_path):
                 check=False,
             )
             assert p.returncode == 2, f"verify/run.sh with PYTHON={inert} returned {p.returncode}: {p.stdout}\n{p.stderr}"
+
+
+def test_a1_05_and_a1_10_anti_cheat_structural_and_cftl_required_op_guards(auth, tasks_by_id):
+    """Permanent regression suite for all Auditor 1 A1-05 structural exploits & A1-10 .cftl substitutions."""
+    # 1. A1-05: identity `ior r4, r3, r31` passthrough on cfta_num_01_bit_abs_add MUST fail ablation!
+    t_bit = tasks_by_id["cfta_num_01_bit_abs_add"]
+    cheat_ior = """\
+```cfta
+.format   fp64
+.deposits 1
+abs       r3, r0
+ior       r4, r3, r31
+add       r5, r4, r1
+deposit   r5
+halt
+```"""
+    v_ior = t_bit.score(auth, cheat_ior, tier="A")
+    assert not v_ior.passed
+    assert v_ior.failure_code in ("requirement-missing-live-op", "requirement-vacuous-op")
+
+    # 2. A1-05: vacuous `repeat 2` wrapping store+load on cfta_mem_07_indexed_sum4 MUST fail!
+    t_mem07 = tasks_by_id["cfta_mem_07_indexed_sum4"]
+    cheat_rep2 = """\
+```cfta
+.format   fp64
+.deposits 1
+.const    FOUR = 4.0
+repeat 2
+  sub     r3, r3, r3
+  mul     r4, FOUR, r0
+  stx     r4, r3, +1
+  sub     r3, r3, r3
+  ldx     r5, r3, +1
+endrep
+deposit   r5
+halt
+```"""
+    v_rep2 = t_mem07.score(auth, cheat_rep2, tier="A")
+    assert not v_rep2.passed
+    assert v_rep2.failure_code == "requirement-vacuous-op"
+
+    # 3. A1-05: empty `quiet..endquiet` block on cfta_cmp_23_quiet_guarded_math MUST fail!
+    t_quiet = tasks_by_id["cfta_cmp_23_quiet_guarded_math"]
+    bare_body = re.sub(r"(?m)^\s*(?:end)?quiet\s*\n", "", t_quiet.reference_canonical)
+    empty_quiet = bare_body.replace("halt", "quiet\nendquiet\nhalt")
+    v_eq = t_quiet.score(auth, f"```cfta\n{empty_quiet}```", tier="A")
+    assert not v_eq.passed
+    assert v_eq.failure_code == "requirement-quiet-empty"
+
+    # 4. A1-05: zero-loop unrolled Kahan on cfta_num_24_kahan_augadd_loop MUST fail!
+    t_kahan = tasks_by_id["cfta_num_24_kahan_augadd_loop"]
+    cheat_kahan = """\
+```cfta
+.format   fp64
+.deposits 1
+.const    FIVE = 5.0
+mul       r4, FIVE, r0
+augadd    r5, r1, r4
+augerr    r6, r1, r4
+add       r7, r5, r6
+deposit   r7
+halt
+```"""
+    v_kahan = t_kahan.score(auth, cheat_kahan, tier="A")
+    assert not v_kahan.passed
+    assert v_kahan.failure_code in ("requirement-missing-op", "requirement-missing-loop-op", "oracle-mismatch")
+
+    # 5. A1-05: single flat loop on cfta_loop_17_nested_3x2 MUST fail min_loop_depth=2!
+    t_grid = tasks_by_id["cfta_loop_17_nested_3x2"]
+    flat_grid = """\
+```cfta
+.format   fp64
+.deposits 1
+repeat 3
+  add     r4, r4, r0
+  add     r4, r4, r0
+  sub     r4, r4, r1
+endrep
+deposit   r4
+halt
+```"""
+    v_flat = t_grid.score(auth, flat_grid, tier="A")
+    assert not v_flat.passed
+    assert v_flat.failure_code == "requirement-loop-nesting"
+
+    # 6. A1-10: .cftl Tier-D-swapped primitive substitution (`pown(x / 2, 3)` -> `(x/2)*(x/2)*(x/2)`, `expm1(...)` -> `exp(...)-1`) refused!
+    pown_task = tasks_by_id["cftl_tmap_11_pown_cube"]
+    cheat_pown = pown_task.reference_canonical.replace("pown(x / 2, 3)", "((x / 2) * (x / 2) * (x / 2))")
+    assert cheat_pown != pown_task.reference_canonical
+    v_pown = pown_task.score(auth, f"```cftl\n{cheat_pown}```", tier="A")
+    assert not v_pown.passed
+    assert v_pown.failure_code == "cftl-missing-required-op"
+
+    expm1_task = tasks_by_id["cftl_tmap_05_expm1_step"]
+    cheat_expm1 = re.sub(r"expm1\s*\(\s*([^)]+)\s*\)", r"(exp(\1) - 1)", expm1_task.reference_canonical)
+    assert cheat_expm1 != expm1_task.reference_canonical
+    v_expm1 = expm1_task.score(auth, f"```cftl\n{cheat_expm1}```", tier="A")
+    assert not v_expm1.passed
+    assert v_expm1.failure_code == "cftl-missing-required-op"
+
+
+def test_a2_03_authority_bypasses_and_a2_17_verify_runner(tmp_path):
+    """A2-03: require_clean_tree runs even when require_exact_commit=False; .git/info/exclude .so refused; A2-17 verify/run.sh."""
+    import os
+
+    repo = tmp_path / "mini_cft_a203"
+    (repo / "python" / "cft_golden").mkdir(parents=True)
+    (repo / "programs").mkdir(parents=True)
+    (repo / "python" / "cft_golden" / "mod.py").write_text("X = 1\n", encoding="utf-8")
+    (repo / "programs" / "p.cftl").write_text("system p\n", encoding="utf-8")
+
+    def _git(*args):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+
+    _git("init")
+    _git("config", "user.email", "test@example.com")
+    _git("config", "user.name", "Test")
+    _git("add", ".")
+    _git("commit", "-m", "init")
+
+    # 1. Untracked .so hidden in .git/info/exclude MUST still be refused!
+    exclude_file = repo / ".git" / "info" / "exclude"
+    exclude_file.write_text("*.so\n", encoding="utf-8")
+    rogue_so = repo / "python" / "cft_golden" / "evil.so"
+    rogue_so.write_bytes(b"\x7fELF")
+    with pytest.raises(AuthorityDirtyError) as e_so:
+        verify_authority_tree_integrity(repo, expected_python_tree=None, strict_pycache=True)
+    assert e_so.value.code == "authority-dirty-tree"
+    rogue_so.unlink()
+
+    # 2. load_authority(require_exact_commit=False, require_clean_tree=True) MUST still run tree check!
+    (repo / "python" / "cft_golden" / "mod.py").write_text("X = 2\n", encoding="utf-8")
+    with pytest.raises(AuthorityDirtyError):
+        load_authority(repo, require_exact_commit=False, require_clean_tree=True)
+
+    # 3. A2-17: verify/run.sh --skip honored by --list
+    if os.name != "nt":
+        real_repo = Path(__file__).resolve().parent.parent
+        p = subprocess.run(
+            ["bash", str(real_repo / "verify" / "run.sh"), "--skip", "controls-crate", "--list"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert p.returncode == 0
+        assert "* controls-crate" not in p.stdout
+        assert "* controls-crate" in subprocess.run(
+            ["bash", str(real_repo / "verify" / "run.sh"), "--budget", "quick", "--list"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout

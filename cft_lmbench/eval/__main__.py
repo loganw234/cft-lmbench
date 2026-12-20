@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import sys
 
-from ..authority import TIER_IDS
+from ..authority import TIER_IDS, load_authority
 from .runner_api import run_api_eval, select_tasks
 from .score_file import score_completions_file
 from .stats import format_markdown_report, summarize_records
@@ -43,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--skip-probe", action="store_true")
     p_run.add_argument("--interactive", action="store_true")
     p_run.add_argument("--timeout", type=float, default=300.0)
+    p_run.add_argument("--extra-body", default=None, help="Optional JSON object merged into API request payload")
+    p_run.add_argument("--bijection-seed", type=int, default=None, help="Optional seed for randomized B/C bijections")
 
     p_exp = sub.add_parser("export-prompts", help="Export selected (tier, task) prompts to JSONL for offline/subagent runs")
     p_exp.add_argument("--out", required=True)
@@ -57,6 +59,8 @@ def main(argv: list[str] | None = None) -> int:
     p_sc.add_argument("--model", required=True)
     p_sc.add_argument("--think-format", default="auto")
     p_sc.add_argument("--think-tags", nargs=2, metavar=("OPEN", "CLOSE"), default=None)
+    p_sc.add_argument("--dedup-last", action="store_true")
+    p_sc.add_argument("--bijection-seed", type=int, default=None)
 
     p_sum = sub.add_parser("summarize", help="Re-summarize an already-scored JSONL")
     p_sum.add_argument("--input", required=True)
@@ -68,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         api_key = os.environ.get(args.api_key_env, "") if args.api_key_env else ""
         rf = tuple(args.think_tags) if args.think_tags else args.think_format
         tiers = tuple(t.upper() for t in (_parse_csv(args.tiers) or TIER_IDS))
+        extra_body = json.loads(args.extra_body) if args.extra_body else None
         summary = run_api_eval(
             base_url=args.base_url,
             model=args.model,
@@ -86,6 +91,8 @@ def main(argv: list[str] | None = None) -> int:
             skip_probe=args.skip_probe,
             interactive=args.interactive,
             timeout_s=args.timeout,
+            extra_body=extra_body,
+            bijection_seed=args.bijection_seed,
         )
         print("\n" + format_markdown_report(summary))
         return 0
@@ -121,13 +128,15 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=Path(args.out_dir),
             model_name=args.model,
             reasoning_format=rf,
+            dedup_last=args.dedup_last,
+            bijection_seed=args.bijection_seed,
         )
         print(format_markdown_report(summary))
         return 0
 
     if args.cmd == "summarize":
         recs = [json.loads(ln) for ln in Path(args.input).read_text(encoding="utf-8").splitlines() if ln.strip()]
-        summary = summarize_records(recs, model_name=args.model)
+        summary = summarize_records(recs, model_name=args.model, auth=load_authority())
         print(format_markdown_report(summary))
         return 0
 

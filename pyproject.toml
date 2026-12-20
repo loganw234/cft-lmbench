@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cft-lmbench"
-version = "0.1.0"
+version = "1.2.0"
 description = "Four-tier semantic-shift benchmark measuring formal-system acquisition vs. pretraining priors against the pinned cft-fp256 mechanical authority."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -22,6 +22,11 @@ eval = [
 plots = [
     "matplotlib>=3.8",
     "numpy>=1.26",
+]
+rocrate = [
+    "pyyaml>=6.0",
+    "jsonschema>=4.20",
+    "roc-validator>=0.7",
 ]
 
 [tool.setuptools.packages.find]

@@ -28,6 +28,7 @@ class CftlTaskSpec:
     expected_format: str | None = None
     expected_round: str | None = None
     expected_integrator: str | None = None
+    required_ops: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

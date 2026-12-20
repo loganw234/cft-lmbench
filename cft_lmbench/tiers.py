@@ -1,7 +1,8 @@
-"""Invertible token-level surface-language bijections for the four benchmark tiers.
+"""Invertible token-level surface-language bijections for the benchmark tiers (A, A+, B, C, D).
 
 Design invariants (HonestFramework §§1, 3, 4):
-1. Every tier k in {"A", "B", "C", "D"} defines an exact, deterministic bijection
+1. Every tier k in {"A", "A+", "B", "C", "D"} (plus seeded B/C variants via
+   `build_seeded_tier_spec`) defines an exact, deterministic bijection
    T_k: Canonical <-> Surface_k on the vocabulary of .cftl and .cfta.
 2. cft-lmbench NEVER reimplements a parser, compiler, or simulator: every candidate
    program in Tier k is validated for surface compliance, mapped back via T_k^-1 to
@@ -49,8 +50,22 @@ class CanonicalTokenLeakError(TierTransformError):
 
 
 # ---------------------------------------------------------------------------
-# Canonical vocabularies (grounded in cft-fp256 @ 6196267e, lang v1.4)
+# Canonical vocabularies (grounded in cft-fp256 @ cc7b5c62, lang v1.4)
 # ---------------------------------------------------------------------------
+
+# Ordinary English / general-math tokens shared with prompt prose; used by
+# prompt hygiene & strict in-trace canonical mention detectors so plain English
+# words (like "for", "state", "round", "min") are cleanly separated from
+# CFT-specific technical canonical tokens (like "fma", "rdn", "stx", "fp128").
+ENGLISH_PROSE_TOKENS: frozenset[str] = frozenset(
+    {
+        "system", "format", "round", "state", "cyclic", "const", "param",
+        "lane", "let", "next", "step", "for", "in", "expansion", "end",
+        "tangent", "map", "abs", "min", "max", "select", "pow", "sin", "cos",
+        "tan", "exp", "log", "sqrt", "add", "sub", "mul", "neg", "repeat",
+        "deposit", "halt", "quiet", "raise",
+    }
+)
 
 CFTL_BUILTINS: tuple[str, ...] = (
     "fma", "abs", "copysign", "min", "max", "minnum", "maxnum", "select", "sqrt",
@@ -285,6 +300,17 @@ def get_tier_spec(tier: str, language: str) -> TierSpec:
     return TIER_SPECS[key]
 
 
+def resolve_tier_spec(tier: str | TierSpec, language: str) -> TierSpec:
+    """Resolve either a tier ID string or an explicit (e.g. seeded) `TierSpec`."""
+    if isinstance(tier, TierSpec):
+        if tier.language != language.lower():
+            raise ValueError(
+                f"TierSpec language mismatch: spec is {tier.language!r}, expected {language!r}"
+            )
+        return tier
+    return get_tier_spec(tier, language)
+
+
 # ---------------------------------------------------------------------------
 # Tokenizers (lexical-only; preserves comments, whitespace, literals verbatim)
 # ---------------------------------------------------------------------------
@@ -329,6 +355,16 @@ def _transform_cftl_code(
     forbidden: frozenset[str] | None,
 ) -> tuple[str, list[str]]:
     leaked: list[str] = []
+    # Exempt the user-chosen identifier on `system <NAME>` lines (A1-01):
+    # only map/forbid the leading `system` (or Tier C `kw_01`) keyword itself.
+    m_sys = re.match(r"^([ \t]*)([A-Za-z_][A-Za-z0-9_]*)([ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\r?\n?)$", code)
+    if m_sys:
+        lead, kw, rest = m_sys.group(1), m_sys.group(2), m_sys.group(3)
+        mapped_kw = mapping.get(kw, kw)
+        if kw == "system" or mapped_kw == "system":
+            if forbidden and kw in forbidden:
+                leaked.append(kw)
+            return f"{lead}{mapped_kw}{rest}", leaked
 
     def _repl(match: re.Match[str]) -> str:
         kind = match.lastgroup
@@ -342,12 +378,38 @@ def _transform_cftl_code(
     return _CFTL_TOKEN_RE.sub(_repl, code), leaked
 
 
+_CFTA_LINE_HEAD_RE = re.compile(
+    r"^(?P<lead>[ \t]*)"
+    r"(?P<head>\.[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)"
+    r"(?P<tail>.*)$",
+    re.DOTALL,
+)
+_CFTA_FIRST_ARG_RE = re.compile(r"^(?P<ws>[ \t]+)(?P<arg>[A-Za-z_][A-Za-z0-9_]*)(?P<rest>.*)$", re.DOTALL)
+
+
 def _transform_cfta_code(
     code: str,
     mapping: Mapping[str, str],
     forbidden: frozenset[str] | None,
 ) -> tuple[str, list[str]]:
+    """Position-aware .cfta token transform (A1-01).
+
+    Only maps/forbids tokens in syntactic directive/mnemonic/format positions:
+    - Leading directive (`.format`, `.deposits`, `.const`, `.reg`, `.slot`, ...)
+    - Format argument on `.format <fmt>` lines
+    - Leading opcode mnemonic and optional `.rnd` suffix (`add.rdn`, `repeat`, ...)
+    User-defined `.reg`/`.const`/`.slot` alias identifiers and operand references
+    (such as `.reg neg = r4` followed by `op_06 neg, r2`) are never rewritten or
+    falsely rejected as canonical-token leaks.
+    """
     leaked: list[str] = []
+    m = _CFTA_LINE_HEAD_RE.match(code)
+    if not m:
+        return code, leaked
+
+    lead = m.group("lead")
+    head = m.group("head")
+    tail = m.group("tail")
 
     def _map_word(word: str) -> str:
         low = word.lower()
@@ -355,27 +417,30 @@ def _transform_cfta_code(
             leaked.append(low)
         return mapping.get(low, word)
 
-    def _repl(match: re.Match[str]) -> str:
-        kind = match.lastgroup
-        tok = match.group(0)
-        if kind in ("hexnum", "decnum"):
-            return tok
-        if kind == "directive":
-            low = tok.lower()
-            if forbidden and low in forbidden:
-                leaked.append(low)
-            return mapping.get(low, tok)
-        if kind == "dotted":
-            base, suffix = tok.split(".", 1)
-            return f"{_map_word(base)}.{_map_word(suffix)}"
-        return _map_word(tok)
+    if head.startswith("."):
+        low_head = head.lower()
+        if forbidden and low_head in forbidden:
+            leaked.append(low_head)
+        new_head = mapping.get(low_head, head)
+        # On `.format <fmt>` (or its Tier-C surface directive), also map/check the format name.
+        if low_head == ".format" or new_head.lower() == ".format":
+            m_arg = _CFTA_FIRST_ARG_RE.match(tail)
+            if m_arg:
+                new_arg = _map_word(m_arg.group("arg"))
+                tail = f"{m_arg.group('ws')}{new_arg}{m_arg.group('rest')}"
+        return f"{lead}{new_head}{tail}", leaked
 
-    return _CFTA_TOKEN_RE.sub(_repl, code), leaked
+    if "." in head:
+        base, suffix = head.split(".", 1)
+        new_head = f"{_map_word(base)}.{_map_word(suffix)}"
+    else:
+        new_head = _map_word(head)
+    return f"{lead}{new_head}{tail}", leaked
 
 
-def canonical_to_surface(source: str, tier: str, language: str) -> str:
+def canonical_to_surface(source: str, tier: str | TierSpec, language: str) -> str:
     """Transform canonical .cftl / .cfta source into Tier `tier` surface syntax."""
-    spec = get_tier_spec(tier, language)
+    spec = resolve_tier_spec(tier, language)
     if not spec.forward:
         return source
     lines = source.splitlines(keepends=True)
@@ -390,7 +455,7 @@ def canonical_to_surface(source: str, tier: str, language: str) -> str:
 
 def surface_to_canonical(
     source: str,
-    tier: str,
+    tier: str | TierSpec,
     language: str,
     *,
     reject_canonical_leak: bool = True,
@@ -400,7 +465,7 @@ def surface_to_canonical(
     When `reject_canonical_leak` is True (default), raises CanonicalTokenLeakError
     if any forbidden canonical token appears in Tier B or Tier C code.
     """
-    spec = get_tier_spec(tier, language)
+    spec = resolve_tier_spec(tier, language)
     if not spec.inverse and not spec.forbidden_canonical:
         return source
     lines = source.splitlines(keepends=True)
@@ -429,6 +494,8 @@ def apply_single_pair_swap(
     if lang not in LANGUAGES:
         raise ValueError(f"unsupported language {language!r}")
     a, b = pair
+    if lang == "cfta":
+        a, b = a.lower(), b.lower()
     mapping = {a: b, b: a}
     fn = _transform_cftl_code if lang == "cftl" else _transform_cfta_code
     out: list[str] = []

@@ -29,7 +29,7 @@ next x = select(x < 1/2, 2 * x, 2 * (1 - x))
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(3, 10),), (Fraction(7, 10),)),
+        initial_states=((Fraction(3, 10),), (Fraction(7, 10),), (Fraction(1, 7),)),
         reference_fn=map_oracle(lambda s: [2 * s[0] if s[0] < mpmath.mpf("0.5") else 2 * (1 - s[0])]),
     ))
 
@@ -49,8 +49,8 @@ state x
 next x = min(2 * x + 1/4, 3)
 step map
 """,
-        n_steps=4,
-        initial_states=((Fraction(1, 2),), (Fraction(2),)),
+        n_steps=2,
+        initial_states=((Fraction(1, 2),), (Fraction(2),), (Fraction(-1, 2),)),
         reference_fn=map_oracle(lambda s: [min(2 * s[0] + mpmath.mpf("0.25"), mpmath.mpf(3))]),
     ))
 
@@ -70,8 +70,8 @@ state x
 next x = max(x / 2 - 1, -1/2)
 step map
 """,
-        n_steps=4,
-        initial_states=((Fraction(2),), (Fraction(-2),)),
+        n_steps=2,
+        initial_states=((Fraction(2),), (Fraction(-2),), (Fraction(8),)),
         reference_fn=map_oracle(lambda s: [max(s[0] / 2 - 1, mpmath.mpf("-0.5"))]),
     ))
 
@@ -112,8 +112,8 @@ state x
 next x = select(x >= 1, x - 3/4, x + 1/2)
 step map
 """,
-        n_steps=5,
-        initial_states=((Fraction(1),), (Fraction(1, 4),)),
+        n_steps=4,
+        initial_states=((Fraction(1),), (Fraction(1, 4),), (Fraction(3, 8),)),
         reference_fn=map_oracle(lambda s: [s[0] - mpmath.mpf("0.75") if s[0] >= 1 else s[0] + mpmath.mpf("0.5")]),
     ))
 
@@ -202,7 +202,7 @@ next x = select(abs(x) < 1/2, x + 3/4, x / 2)
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1, 4),), (Fraction(2),)),
+        initial_states=((Fraction(1, 4),), (Fraction(2),), (Fraction(-1, 4),), (Fraction(-2),)),
         reference_fn=map_oracle(lambda s: [s[0] + mpmath.mpf("0.75") if abs(s[0]) < mpmath.mpf("0.5") else s[0] / 2]),
     ))
 
@@ -314,7 +314,7 @@ next x = select(x < -1, x / 2 + 1, select(x > 1, x / 2 - 1, 3 * x / 2))
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(-2),), (Fraction(1, 2),), (Fraction(3),)),
+        initial_states=((Fraction(-2),), (Fraction(-1),), (Fraction(1, 2),), (Fraction(1),), (Fraction(3),)),
         reference_fn=map_oracle(lambda s: [s[0] / 2 + 1 if s[0] < -1 else (s[0] / 2 - 1 if s[0] > 1 else mpmath.mpf("1.5") * s[0])]),
     ))
 
@@ -338,7 +338,7 @@ next x = copysign(mag, x) + 1/2
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1),), (Fraction(-1),)),
+        initial_states=((Fraction(1),), (Fraction(-1),), (Fraction(1, 8),), (Fraction(-1, 8),)),
         reference_fn=map_oracle(lambda s: [(max(abs(s[0]) - mpmath.mpf("0.25"), mpmath.mpf(0)) * (1 if s[0] >= 0 else -1)) + mpmath.mpf("0.5")]),
     ))
 
@@ -349,8 +349,8 @@ step map
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "for a 2D state-switched system (x, mode): "
-            "next x = select(mode > 0, x / 2 + 1, x / 2 - 1), "
-            "next mode = select(x >= 1, -1, select(x <= -1, 1, mode))."
+            "next x = x / 2 + 1 if mode > 0 else x / 2 - 1; "
+            "next mode = -1 if x >= 1, else 1 if x <= -1, otherwise mode."
         ),
         reference_canonical="""\
 system hyst_2d
@@ -362,7 +362,12 @@ next mode = select(x >= 1, -1, select(x <= -1, 1, mode))
 step map
 """,
         n_steps=5,
-        initial_states=((Fraction(0), Fraction(1)), (Fraction(3, 2), Fraction(1))),
+        initial_states=(
+            (Fraction(0), Fraction(1)),
+            (Fraction(3, 2), Fraction(1)),
+            (Fraction(1), Fraction(0)),
+            (Fraction(-1), Fraction(0)),
+        ),
         reference_fn=map_oracle(
             lambda s: [
                 s[0] / 2 + 1 if s[1] > 0 else s[0] / 2 - 1,
@@ -388,7 +393,7 @@ next x = select(x <= 0, fma(x, x, 1/2) / 2, (x - x * x / 4) / 2)
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(-1),), (Fraction(2),)),
+        initial_states=((Fraction(-1),), (Fraction(0),), (Fraction(2),)),
         reference_fn=map_oracle(lambda s: [(s[0] * s[0] + mpmath.mpf("0.5")) / 2 if s[0] <= 0 else (s[0] - s[0] * s[0] / 4) / 2]),
     ))
 
@@ -399,7 +404,7 @@ step map
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y): "
-            "next x = select(x < y, sine(x) + 1/2, cosine(y) - 1/4), "
+            "if x < y then next x = sine(x) + 1/2 else next x = cosine(y) - 1/4; "
             "next y = (x + y) / 2."
         ),
         reference_canonical="""\
@@ -438,8 +443,8 @@ let c = min(max(x, -2), 2)
 next x = exp(-c / 2) - 1/2
 step map
 """,
-        n_steps=4,
-        initial_states=((Fraction(5),), (Fraction(-5),)),
+        n_steps=1,
+        initial_states=((Fraction(5),), (Fraction(-5),), (Fraction(1),)),
         reference_fn=map_oracle(lambda s: [mpmath.exp(-min(max(s[0], mpmath.mpf(-2)), mpmath.mpf(2)) / 2) - mpmath.mpf("0.5")]),
     ))
 
@@ -496,7 +501,7 @@ next x = select(x < -1, x / 2 + 3/4, select(x < 0, x / 4 + 1/2, select(x < 1, 1 
 step map
 """,
         n_steps=5,
-        initial_states=((Fraction(-3, 2),), (Fraction(-1, 2),), (Fraction(3, 2),)),
+        initial_states=((Fraction(-3, 2),), (Fraction(-1, 2),), (Fraction(0),), (Fraction(1),), (Fraction(3, 2),)),
         reference_fn=map_oracle(
             lambda s: [
                 s[0] / 2 + mpmath.mpf("0.75") if s[0] < -1 else (
@@ -516,7 +521,7 @@ step map
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y, z): "
             "let lo = minimum(x, minimum(y, z)), let hi = maximum(x, maximum(y, z)); "
-            "next x = (x + lo) / 2 + 1/4, next y = select(y > z, y - z / 4, z - y / 4), next z = (hi - lo) / 2."
+            "next x = (x + lo) / 2 + 1/4, next y = y - z / 4 if y > z else z - y / 4, next z = (hi - lo) / 2."
         ),
         reference_canonical="""\
 system router_3d
@@ -531,7 +536,12 @@ next z = (hi - lo) / 2
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1), Fraction(3), Fraction(2)), (Fraction(4), Fraction(1), Fraction(2))),
+        initial_states=(
+            (Fraction(1), Fraction(3), Fraction(2)),
+            (Fraction(4), Fraction(1), Fraction(2)),
+            (Fraction(3), Fraction(2), Fraction(1)),
+            (Fraction(2), Fraction(1), Fraction(4)),
+        ),
         reference_fn=map_oracle(
             lambda s: [
                 (s[0] + min(s[0], s[1], s[2])) / 2 + mpmath.mpf("0.25"),
@@ -571,7 +581,7 @@ step map
             "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y): "
             "let lo = minimum_number(x, y), let hi = maximum_number(x, y); "
-            "next x = select(x <= y, natural_exponential(-lo / 4), natural_logarithm(hi + 2) / 2), "
+            "if x <= y then next x = natural_exponential(-lo / 4) else next x = natural_logarithm(hi + 2) / 2; "
             "next y = (lo + hi) / 2."
         ),
         reference_canonical="""\
@@ -586,7 +596,7 @@ next y = (lo + hi) / 2
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1, 2), Fraction(2)), (Fraction(3), Fraction(1))),
+        initial_states=((Fraction(1, 2), Fraction(2)), (Fraction(3), Fraction(1)), (Fraction(1), Fraction(1))),
         reference_fn=map_oracle(
             lambda s: [
                 mpmath.exp(-min(s[0], s[1]) / 4) if s[0] <= s[1] else mpmath.log(max(s[0], s[1]) + 2) / 2,
@@ -604,7 +614,7 @@ step map
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, v): "
-            "let acc = select(x > 1/2, -(x + v / 2), select(x < -1/2, -(x - v / 2), sine(x) - v / 4)); "
+            "let acc = -(x + v / 2) if x > 1/2, else -(x - v / 2) if x < -1/2, otherwise sine(x) - v / 4; "
             "let v_new = minimum(2, maximum(-2, v + acc / 4)); "
             "next x = x + v_new / 4, next v = v_new."
         ),
@@ -620,7 +630,14 @@ next v = v_new
 step map
 """,
         n_steps=5,
-        initial_states=((Fraction(1), Fraction(0)), (Fraction(0), Fraction(1))),
+        initial_states=(
+            (Fraction(1), Fraction(0)),
+            (Fraction(0), Fraction(1)),
+            (Fraction(4), Fraction(-2)),
+            (Fraction(-4), Fraction(2)),
+            (Fraction(1, 2), Fraction(0)),
+            (Fraction(-1, 2), Fraction(0)),
+        ),
         reference_fn=map_oracle(
             lambda s: (lambda vn: [s[0] + vn / 4, vn])(
                 min(

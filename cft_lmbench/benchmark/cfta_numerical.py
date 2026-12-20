@@ -22,6 +22,8 @@ def build_tasks() -> list[CftaTaskSpec]:
         (Fraction(9), Fraction(3), Fraction(2)),
         (Fraction(1, 4), Fraction(5), Fraction(3)),
         (Fraction(5), Fraction(7), Fraction(3)),
+        (Fraction(17, 13), Fraction(19, 11), Fraction(23, 17)),
+        (Fraction(31, 19), Fraction(29, 23), Fraction(37, 29)),
     )
 
     # ---- L1 (6 tasks): raw integer bit operations ----
@@ -127,8 +129,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [Fraction(1) / a],
-        rel_tol=1e-6,
-        abs_tol=1e-8,
+        rel_tol=1e-9,
+        abs_tol=1e-11,
     ))
 
     T.append(CftaTaskSpec(
@@ -157,8 +159,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [mpmath.mpf(1) / mpmath.sqrt(to_mpf(a))],
-        rel_tol=1e-6,
-        abs_tol=1e-8,
+        rel_tol=1e-9,
+        abs_tol=1e-11,
     ))
 
     T.append(CftaTaskSpec(
@@ -166,7 +168,7 @@ halt
         family="cfta-bits-seeds-numerical",
         difficulty="L2",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes sqrt(r0) = r0 * rsqrt(r0) "
+            "Write a 64-bit IEEE 754 CFTA program for positive r0 that computes square_root(r0) = r0 * (1 / square_root(r0)) "
             "using the hardware inverse-square-root seed with 2 Newton iterations, and deposits 1 result."
         ),
         reference_canonical="""\
@@ -188,8 +190,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [mpmath.sqrt(to_mpf(a))],
-        rel_tol=1e-6,
-        abs_tol=1e-8,
+        rel_tol=1e-9,
+        abs_tol=1e-11,
     ))
 
     T.append(CftaTaskSpec(
@@ -216,8 +218,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [a / b],
-        rel_tol=1e-6,
-        abs_tol=1e-8,
+        rel_tol=1e-9,
+        abs_tol=1e-11,
     ))
 
     T.append(CftaTaskSpec(
@@ -267,8 +269,8 @@ halt
         test_lanes=pos,
         reference_fn=lambda a, b, c: [Fraction(1) / a],
         expected_format="fp32",
-        rel_tol=1e-5,
-        abs_tol=1e-6,
+        rel_tol=5e-7,
+        abs_tol=1e-7,
     ))
 
     T.append(CftaTaskSpec(
@@ -298,8 +300,8 @@ halt
         test_lanes=pos,
         reference_fn=lambda a, b, c: [mpmath.mpf(1) / mpmath.sqrt(to_mpf(a))],
         expected_format="fp32",
-        rel_tol=1e-5,
-        abs_tol=1e-6,
+        rel_tol=5e-7,
+        abs_tol=1e-7,
     ))
 
     # ---- L3 (7 tasks): 3-step full-precision Newton, Halley, dual seeds, bit-scale + arith ----
@@ -423,8 +425,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [Fraction(1) / a, mpmath.mpf(1) / mpmath.sqrt(to_mpf(a))],
-        rel_tol=1e-6,
-        abs_tol=1e-8,
+        rel_tol=1e-9,
+        abs_tol=1e-11,
     ))
 
     T.append(CftaTaskSpec(
@@ -454,8 +456,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [2 * a * b / (a + b)],
-        rel_tol=1e-12,
-        abs_tol=1e-12,
+        rel_tol=1e-14,
+        abs_tol=1e-14,
     ))
 
     T.append(CftaTaskSpec(
@@ -487,8 +489,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [mpmath.sqrt(to_mpf(a) ** 2 + to_mpf(b) ** 2)],
-        rel_tol=1e-12,
-        abs_tol=1e-12,
+        rel_tol=1e-14,
+        abs_tol=1e-14,
     ))
 
     T.append(CftaTaskSpec(
@@ -552,8 +554,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: (lambda inv: [to_mpf(a) * inv, to_mpf(b) * inv])(mpmath.mpf(1) / mpmath.sqrt(to_mpf(a) ** 2 + to_mpf(b) ** 2)),
-        rel_tol=1e-12,
-        abs_tol=1e-12,
+        rel_tol=1e-14,
+        abs_tol=1e-14,
     ))
 
     T.append(CftaTaskSpec(
@@ -598,8 +600,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [(-to_mpf(b) + mpmath.sqrt(to_mpf(b) ** 2 + 4 * to_mpf(a) * to_mpf(c))) / (2 * to_mpf(a))],
-        rel_tol=1e-11,
-        abs_tol=1e-12,
+        rel_tol=1e-14,
+        abs_tol=1e-14,
     ))
 
     T.append(CftaTaskSpec(
@@ -633,8 +635,8 @@ halt
 """,
         test_lanes=pos,
         reference_fn=lambda a, b, c: [(to_mpf(a) + to_mpf(b)) / 2 - mpmath.sqrt(to_mpf(a) * to_mpf(b))],
-        rel_tol=1e-11,
-        abs_tol=1e-12,
+        rel_tol=1e-14,
+        abs_tol=1e-14,
     ))
 
     T.append(CftaTaskSpec(
@@ -643,7 +645,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that initializes s = r0 + r2 and performs a 4-iteration compensated accumulation of r1 onto s "
-            "using the hardware augmented-addition sum and rounding-error instructions (s_new = aug_sum(s, r1), err = aug_err(s, r1), c <- c + err) and finally deposits s + c (= r0 + r2 + 4*r1)."
+            "using the hardware augmented-addition sum and rounding-error instructions (s_new = augmented_sum(s, r1), err = augmented_error(s, r1), c <- c + err) and finally deposits s + c (= r0 + r2 + 4*r1)."
         ),
         reference_canonical="""\
 .format   fp64
@@ -706,8 +708,8 @@ halt
         reference_fn=lambda a, b, c: (lambda inv: [to_mpf(a) * inv, to_mpf(b) * inv, to_mpf(c) * inv])(
             mpmath.mpf(1) / mpmath.sqrt(to_mpf(a) ** 2 + to_mpf(b) ** 2 + to_mpf(c) ** 2)
         ),
-        rel_tol=1e-12,
-        abs_tol=1e-12,
+        rel_tol=1e-14,
+        abs_tol=1e-14,
     ))
 
     assert len(T) == 25

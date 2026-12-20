@@ -27,9 +27,67 @@ from ..benchmark.freeze import MANIFEST_PATH
 from ..benchmark.suite import SUITE_VERSION, BenchmarkTask
 from ..benchmark.types import DIFFICULTIES
 from ..extract import ReasoningFormat, probe_reasoning_format, resolve_reasoning_format
-from ..prompts import PROMPT_VERSION, prompt_bundle_sha256
+from ..prompts import PROMPT_VERSION, prompt_bundle_sha256, prompt_sha256_by_tier
+from ..tiers import ALL_TIER_IDS, TierSpec, build_seeded_tier_spec
 from .runner_api import select_tasks
 from .stats import format_markdown_report, summarize_records
+
+
+def _normalize_eos_ids(*sources: Any) -> set[int]:
+    """Collect scalar or list EOS token IDs from tokenizer / generation_config (A2-06)."""
+    ids: set[int] = set()
+    for src in sources:
+        if src is None:
+            continue
+        if isinstance(src, (list, tuple, set)):
+            for x in src:
+                if x is not None:
+                    ids.add(int(x))
+        else:
+            ids.add(int(src))
+    return ids
+
+
+def _count_generated_tokens(
+    gen_ids: list[int],
+    *,
+    eos_ids: set[int],
+    pad_id: int | None,
+) -> tuple[int, bool]:
+    """Accurately count generated tokens & EOS termination even when pad_id == eos_id (A2-06)."""
+    if not gen_ids:
+        return 0, False
+    # If any EOS token appears, generation stopped at the FIRST EOS token (inclusive).
+    for idx, tok in enumerate(gen_ids):
+        if tok in eos_ids:
+            return idx + 1, True
+    # Otherwise, strip pad tokens only when pad_id is distinct from eos_ids.
+    if pad_id is not None and pad_id not in eos_ids:
+        non_pad = [t for t in gen_ids if t != pad_id]
+        return len(non_pad), False
+    return len(gen_ids), False
+
+
+def _verify_adapter_base_model(adapter: str, expected_model: str) -> None:
+    """Refuse silent --model mismatch when loading a local LoRA adapter directory (A2-06)."""
+    cfg_path = Path(adapter) / "adapter_config.json"
+    if not cfg_path.is_file():
+        return
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    base = str(cfg.get("base_model_name_or_path") or "").strip()
+    if not base:
+        return
+    exp_norm = expected_model.strip().rstrip("/").lower()
+    base_norm = base.rstrip("/").lower()
+    exp_leaf = exp_norm.split("/")[-1]
+    base_leaf = base_norm.split("/")[-1]
+    if base_norm != exp_norm and base_leaf != exp_leaf:
+        raise ValueError(
+            f"adapter base_model_name_or_path={base!r} does not match --model={expected_model!r}"
+        )
 
 
 def _set_seed(seed: int) -> None:
@@ -105,8 +163,25 @@ def run_local_eval(
     seed: int = 42,
     enable_thinking: bool = True,
     reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
+    skip_probe: bool = False,
+    bijection_seed: int | None = None,
 ) -> dict[str, Any]:
-    """Run resumable batched local GPU evaluation across Tiers A-D."""
+    """Run resumable batched local GPU evaluation across requested tiers."""
+    # Validate inputs BEFORE touching CUDA or loading weights (A2-06).
+    os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
+    resolved_fmt = resolve_reasoning_format(reasoning_format)
+    work_items = select_tasks(
+        tiers=tiers,
+        difficulties=difficulties,
+        languages=languages,
+        families=families,
+        limit_per_tier=limit_per_tier,
+    )
+    if not work_items:
+        raise ValueError("no benchmark tasks matched the requested filters")
+    if adapter:
+        _verify_adapter_base_model(adapter, model_name)
+
     # Unsloth MUST be imported before transformers/peft/trl (deferred so module imports on CPU-only machines).
     import unsloth  # noqa: F401
     from unsloth import FastLanguageModel
@@ -118,17 +193,11 @@ def run_local_eval(
     jsonl_path = out_dir / "completions.jsonl"
 
     model_label = label or model_name
-    resolved_fmt = resolve_reasoning_format(reasoning_format)
 
-    work_items = select_tasks(
-        tiers=tiers,
-        difficulties=difficulties,
-        languages=languages,
-        families=families,
-        limit_per_tier=limit_per_tier,
-    )
-    if not work_items:
-        raise ValueError("no benchmark tasks matched the requested filters")
+    def _tier_arg(tier_id: str, lang: str) -> str | TierSpec:
+        if bijection_seed is not None and tier_id in ("B", "C"):
+            return build_seeded_tier_spec(tier_id, lang, seed=bijection_seed)
+        return tier_id
 
     existing: dict[tuple[str, str, int], dict[str, Any]] = {}
     if jsonl_path.exists():
@@ -136,7 +205,9 @@ def run_local_eval(
             if not line.strip():
                 continue
             rec = json.loads(line)
-            key = (str(rec["tier"]), str(rec["task_id"]), int(rec.get("sample_idx", 0)))
+            norm_t = str(rec["tier"]).upper()
+            rec["tier"] = norm_t
+            key = (norm_t, str(rec["task_id"]), int(rec.get("sample_idx", 0)))
             existing[key] = rec
 
     pending: list[tuple[str, BenchmarkTask, int]] = [
@@ -178,6 +249,13 @@ def run_local_eval(
         if getattr(model, "generation_config", None) is not None:
             model.generation_config.max_length = None
 
+        eos_ids = _normalize_eos_ids(
+            tokenizer.eos_token_id,
+            getattr(getattr(model, "generation_config", None), "eos_token_id", None),
+        )
+        gen_eos_arg: int | list[int] | None = (
+            sorted(eos_ids)[0] if len(eos_ids) == 1 else (sorted(eos_ids) if eos_ids else None)
+        )
         eos_strs = [t for t in (tokenizer.eos_token, tokenizer.pad_token, "<|im_end|>", "<|endoftext|>") if t]
         alloc_mib = int(torch.cuda.memory_allocated(0) // (1024 * 1024))
         print(
@@ -185,7 +263,7 @@ def run_local_eval(
             flush=True,
         )
 
-        probed = bool(existing) or resolved_fmt != "auto"
+        probed = skip_probe or bool(existing) or resolved_fmt != "auto"
         bs = max(1, batch_size)
         for batch_start in range(0, len(pending), bs):
             batch = pending[batch_start : batch_start + bs]
@@ -193,8 +271,9 @@ def run_local_eval(
 
             prompt_texts: list[str] = []
             for tier, task, _sidx in batch:
+                t_spec = _tier_arg(tier, task.language)
                 messages = [
-                    {"role": "system", "content": task.system_prompt(tier)},
+                    {"role": "system", "content": task.system_prompt(t_spec)},
                     {"role": "user", "content": task.prompt},
                 ]
                 try:
@@ -219,7 +298,7 @@ def run_local_eval(
             gen_kwargs: dict[str, Any] = {
                 "max_new_tokens": max_new_tokens,
                 "pad_token_id": tokenizer.pad_token_id,
-                "eos_token_id": tokenizer.eos_token_id,
+                "eos_token_id": gen_eos_arg,
             }
             if temperature > 0:
                 gen_kwargs.update(do_sample=True, temperature=temperature, top_p=top_p, top_k=top_k)
@@ -235,21 +314,13 @@ def run_local_eval(
             with open(jsonl_path, "a", encoding="utf-8", newline="\n") as fh:
                 for i, (tier, task, sidx) in enumerate(batch):
                     gen_ids = out_ids[i, padded_in_len:]
-                    # Count non-pad generated tokens accurately
-                    pad_id = tokenizer.pad_token_id
-                    if pad_id is not None and pad_id != tokenizer.eos_token_id:
-                        non_pad = gen_ids[gen_ids != pad_id]
-                    else:
-                        non_pad = gen_ids
-                    n_gen = int(non_pad.shape[0])
-                    hit_eos = bool(
-                        tokenizer.eos_token_id is not None
-                        and n_gen > 0
-                        and int(non_pad[-1].item()) == int(tokenizer.eos_token_id)
+                    gen_list = [int(x) for x in gen_ids.tolist()]
+                    n_gen, hit_eos = _count_generated_tokens(
+                        gen_list, eos_ids=eos_ids, pad_id=tokenizer.pad_token_id
                     )
                     finish_reason = "length" if (n_gen >= max_new_tokens and not hit_eos) else "stop"
 
-                    raw_text = tokenizer.decode(gen_ids, skip_special_tokens=False)
+                    raw_text = tokenizer.decode(gen_ids[:n_gen], skip_special_tokens=False)
                     content = _strip_trailing_special(raw_text, eos_strs)
 
                     if not probed:
@@ -260,11 +331,17 @@ def run_local_eval(
                         )
                         print(f"[preflight] {pr.message}", flush=True)
                         probed = True
+                        if pr.status == "needs_user_input":
+                            raise RuntimeError(
+                                f"Preflight stopped: {pr.message} "
+                                f"(re-run with --think-format <name|none> or --think-tags <open> <close> or --skip-probe)"
+                            )
 
+                    t_spec = _tier_arg(tier, task.language)
                     v = task.score(
                         auth,
                         content,
-                        tier=tier,
+                        tier=t_spec,
                         reasoning_format=resolved_fmt,
                         finish_reason=finish_reason,
                     )
@@ -282,6 +359,7 @@ def run_local_eval(
                         "canonical_hash": v.canonical_hash,
                         "prior_leakage": v.prior_leakage,
                         "prior_slip_pair": v.prior_slip_pair,
+                        "prior_slip_pairs": list(v.prior_slip_pairs),
                         "detected_format": v.detected_format,
                         "metrics": v.metrics,
                         "content": content,
@@ -310,7 +388,9 @@ def run_local_eval(
         for tier, task in work_items
         for sidx in range(samples_per_task)
     ]
-    ordered_recs = [existing[k] for k in ordered_keys if k in existing]
+    seen_ordered = set(ordered_keys)
+    extra_keys = sorted(k for k in existing if k not in seen_ordered)
+    ordered_recs = [existing[k] for k in ordered_keys if k in existing] + [existing[k] for k in extra_keys]
     manifest_sha = hashlib.sha256(MANIFEST_PATH.read_bytes()).hexdigest() if MANIFEST_PATH.is_file() else None
     run_meta = {
         "suite_version": SUITE_VERSION,
@@ -319,6 +399,8 @@ def run_local_eval(
         "authority_python_tree": CFT_FP256_PYTHON_TREE,
         "prompt_version": PROMPT_VERSION,
         "prompt_bundle_sha256": prompt_bundle_sha256(),
+        "prompt_sha256_by_tier": prompt_sha256_by_tier(),
+        "bijection_seed": bijection_seed,
         "model_name": model_name,
         "adapter": adapter,
         "load_in_4bit": load_in_4bit,
@@ -337,7 +419,7 @@ def run_local_eval(
         "samples_per_task": samples_per_task,
         "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    summary = summarize_records(ordered_recs, model_name=model_label, run_meta=run_meta)
+    summary = summarize_records(ordered_recs, model_name=model_label, run_meta=run_meta, auth=auth)
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
     (out_dir / "report.md").write_text(format_markdown_report(summary), encoding="utf-8", newline="\n")
     return summary
@@ -352,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tiers", default="A,B,C,D")
     ap.add_argument("--difficulties", default=None)
     ap.add_argument("--languages", default=None)
+    ap.add_argument("--families", default=None)
     ap.add_argument("--limit-per-tier", type=int, default=None)
     ap.add_argument("--samples", type=int, default=1)
     ap.add_argument("--load-in-4bit", action="store_true")
@@ -365,11 +448,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--no-thinking", action="store_true")
     ap.add_argument("--think-format", default="auto")
+    ap.add_argument("--think-tags", nargs=2, metavar=("OPEN", "CLOSE"), default=None)
+    ap.add_argument("--skip-probe", action="store_true")
+    ap.add_argument("--bijection-seed", type=int, default=None)
     args = ap.parse_args(argv)
 
     tiers = tuple(t.strip().upper() for t in args.tiers.split(",") if t.strip())
     diffs = tuple(d.strip() for d in args.difficulties.split(",") if d.strip()) if args.difficulties else None
     langs = tuple(l.strip() for l in args.languages.split(",") if l.strip()) if args.languages else None
+    fams = tuple(f.strip() for f in args.families.split(",") if f.strip()) if args.families else None
+    rf = tuple(args.think_tags) if args.think_tags else args.think_format
 
     summary = run_local_eval(
         model_name=args.model,
@@ -379,6 +467,7 @@ def main(argv: list[str] | None = None) -> int:
         tiers=tiers,
         difficulties=diffs,
         languages=langs,
+        families=fams,
         limit_per_tier=args.limit_per_tier,
         samples_per_task=args.samples,
         load_in_4bit=args.load_in_4bit,
@@ -391,7 +480,9 @@ def main(argv: list[str] | None = None) -> int:
         top_k=args.top_k,
         seed=args.seed,
         enable_thinking=not args.no_thinking,
-        reasoning_format=args.think_format,
+        reasoning_format=rf,
+        skip_probe=args.skip_probe,
+        bijection_seed=args.bijection_seed,
     )
     print("\n" + format_markdown_report(summary))
     return 0

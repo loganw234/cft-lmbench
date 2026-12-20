@@ -103,7 +103,7 @@ step map
         difficulty="L1",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with state x: next x = expm1_primitive(x / 4) + 1/4 (using the dedicated e^u - 1 built-in)."
+            "with state x: next x = exp_minus_one(x / 4) + 1/4 (using the dedicated e^u - 1 built-in)."
         ),
         reference_canonical="""\
 system expm1_map
@@ -124,7 +124,7 @@ step map
         difficulty="L1",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with state x >= 0: next x = log1p_primitive(x) / 2 + 1/2 (using the dedicated ln(1 + u) built-in)."
+            "with state x >= 0: next x = log_one_plus(x) / 2 + 1/2 (using the dedicated ln(1 + u) built-in)."
         ),
         reference_canonical="""\
 system log1p_map
@@ -365,7 +365,8 @@ step map
         difficulty="L3",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with states (x, y) >= 0: next x = expm1_primitive(y / 8) + 1/4, next y = log1p_primitive(x) + 1/4."
+            "with states (x, y) >= 0: next x = exp_minus_one(y / 8) + 1/4, next y = log_one_plus(x) + 1/4 "
+            "(using the dedicated e^u - 1 and ln(1 + u) built-ins)."
         ),
         reference_canonical="""\
 system expm1_log1p_pair
@@ -485,7 +486,7 @@ next z = (z + r) / 2
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1, 2), Fraction(-1, 2), Fraction(1)),),
+        initial_states=((Fraction(1, 2), Fraction(-1, 2), Fraction(1)), (Fraction(1), Fraction(1, 4), Fraction(2))),
         reference_fn=map_oracle(
             lambda s: [
                 mpmath.sin(s[1]) / 2 + mpmath.exp(-mpmath.sqrt(s[0] ** 2 + s[1] ** 2 + 1)),
@@ -502,7 +503,7 @@ step map
         prompt=(
             "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) > 0: "
-            "let e = expm1_primitive(x / 16), let l = log1p_primitive(y / 8); "
+            "let e = exp_minus_one(x / 16), let l = log_one_plus(y / 8) (using the dedicated e^u - 1 and ln(1 + u) built-ins); "
             "next x = (e + l) / 2 + 1/8, next y = natural_logarithm(2 + e) / 2."
         ),
         reference_canonical="""\
@@ -517,7 +518,7 @@ next y = log(2 + e) / 2
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1, 2), Fraction(1)),),
+        initial_states=((Fraction(1, 2), Fraction(1)), (Fraction(2), Fraction(3, 2))),
         reference_fn=map_oracle(
             lambda s: [
                 (mpmath.expm1(s[0] / 16) + mpmath.log1p(s[1] / 8)) / 2 + mpmath.mpf("0.125"),
@@ -535,7 +536,8 @@ step map
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "for a 2D softplus-cosine network with states (x, y): "
-            "let spx = log1p_primitive(natural_exponential(x / 2)), let spy = log1p_primitive(natural_exponential(y / 2)); "
+            "let spx = log_one_plus(natural_exponential(x / 2)), let spy = log_one_plus(natural_exponential(y / 2)) "
+            "(using the dedicated ln(1 + u) built-in); "
             "next x = spx / 2 + cosine(y) / 4, next y = spy / 2 + sine(x) / 4."
         ),
         reference_canonical="""\
@@ -581,7 +583,7 @@ next y = exp2(-v / 2) + u / 4
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(2), Fraction(1)),),
+        initial_states=((Fraction(2), Fraction(1)), (Fraction(1), Fraction(3))),
         reference_fn=map_oracle(
             lambda s: [
                 mpmath.log(((s[0] / 2) ** 3 + 1) + mpmath.root(s[1] + 1, 4), 2) + mpmath.mpf("0.5"),

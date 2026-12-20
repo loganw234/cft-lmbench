@@ -6,7 +6,7 @@
     "authority_commit": "2cbd7dd13f358cb37aed93b56296b5e1129f332f",
     "prompt_version": "lmbench-v1",
     "prompt_bundle_sha256": "907bd0850a9428472b4df1aae5d6279fc067d2584fdcc68513b4164e2674de86",
-    "base_url": "http://192.168.0.165:8080/v1",
+    "base_url": "http://local-llama-server:8080/v1",
     "max_tokens": 8192,
     "temperature": 0.0,
     "tiers": [

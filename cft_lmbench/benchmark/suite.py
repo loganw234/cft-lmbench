@@ -22,7 +22,7 @@ from typing import Callable
 from ..authority import Authority, TIER_IDS
 from ..prompts import system_prompt_for
 from ..requirements import CftaRequirements
-from ..tiers import canonical_to_surface
+from ..tiers import TierSpec, canonical_to_surface
 from ..verify import (
     TierVerdict,
     compute_cfta_reference_bits,
@@ -43,13 +43,24 @@ from . import (
 )
 from .types import DIFFICULTIES, CftaTaskSpec, CftlTaskSpec
 
-SUITE_VERSION = "lmbench-v1.1"
+SUITE_VERSION = "lmbench-v1.2"
 
 _BIT_OPS = frozenset({"iand", "ior", "ixor", "iadd", "isub", "ishl", "ishr"})
+_CFTL_DEDICATED_REQUIRED_OPS = frozenset({
+    "expm1",
+    "log1p",
+    "pown",
+    "rootn",
+    "minnum",
+    "maxnum",
+    "exp2",
+    "log2",
+})
 _SCRATCH_STORE_OPS = frozenset({"stl", "stx"})
 _SCRATCH_LOAD_OPS = frozenset({"ldl", "ldx"})
 _SEED_OPS = frozenset({"recip_seed", "rsqrt_seed"})
 _PROMPT_ASKS_LOOP_RE = re.compile(r"\bloop\b", re.IGNORECASE)
+_PROMPT_ASKS_INDEXED_RE = re.compile(r"\bindexed\b", re.IGNORECASE)
 
 
 def _default_cfta_requirements(spec: CftaTaskSpec) -> CftaRequirements | None:
@@ -60,6 +71,13 @@ def _default_cfta_requirements(spec: CftaTaskSpec) -> CftaRequirements | None:
     tid = spec.task_id
     ref = spec.reference_canonical.lower()
     asks_loop = bool(_PROMPT_ASKS_LOOP_RE.search(spec.prompt))
+    asks_indexed = bool(_PROMPT_ASKS_INDEXED_RE.search(spec.prompt))
+
+    if tid in ("cfta_loop_17_nested_3x2", "cfta_loop_22_nested_dep3"):
+        return CftaRequirements(
+            required_live_op_groups=(frozenset({"repeat"}),),
+            min_loop_depth=2,
+        )
 
     if tid.startswith("cfta_loop_"):
         if asks_loop:
@@ -67,38 +85,62 @@ def _default_cfta_requirements(spec: CftaTaskSpec) -> CftaRequirements | None:
         return None
 
     if tid.startswith("cfta_mem_"):
+        groups: list[frozenset[str]] = [
+            frozenset({"stx"}) if (asks_indexed and re.search(r"\bstx\b", ref)) else _SCRATCH_STORE_OPS,
+            frozenset({"ldx"}) if (asks_indexed and re.search(r"\bldx\b", ref)) else _SCRATCH_LOAD_OPS,
+        ]
+        if asks_loop:
+            groups.append(frozenset({"repeat"}))
         return CftaRequirements(
-            required_live_op_groups=(_SCRATCH_STORE_OPS, _SCRATCH_LOAD_OPS),
+            required_live_op_groups=tuple(groups),
             require_scratch_in_loop=asks_loop,
         )
 
+    if tid == "cfta_arith_12_minnum_maxnum_pair":
+        return CftaRequirements(
+            required_live_op_groups=(frozenset({"minnum"}), frozenset({"maxnum"})),
+        )
+
     if tid in ("cfta_cmp_19_setact_filter", "cfta_cmp_24_piecewise_quad_act"):
-        return CftaRequirements(required_live_op_groups=(frozenset({"setact"}),))
+        return CftaRequirements(
+            required_live_op_groups=(frozenset({"setact"}),),
+            forbidden_live_ops=frozenset({"select"}),
+        )
 
     if tid == "cfta_cmp_23_quiet_guarded_math":
         return CftaRequirements(
             required_reachable_ops=(frozenset({"quiet"}), frozenset({"endquiet"})),
+            require_live_in_quiet=True,
             dynamic_ablation=False,
         )
 
     if tid == "cfta_num_24_kahan_augadd_loop":
         return CftaRequirements(
             required_live_op_groups=(
+                frozenset({"repeat"}),
                 frozenset({"augadd"}),
                 frozenset({"augerr"}),
             ),
+            require_ops_in_loop=(frozenset({"augadd"}), frozenset({"augerr"})),
         )
 
     if tid.startswith("cfta_num_"):
         if re.search(r"\b(recip_seed|rsqrt_seed)\b", ref):
-            groups: list[frozenset[str]] = []
+            groups = []
             if re.search(r"\brecip_seed\b", ref):
                 groups.append(frozenset({"recip_seed"}))
             if re.search(r"\brsqrt_seed\b", ref):
                 groups.append(frozenset({"rsqrt_seed"}))
             return CftaRequirements(required_live_op_groups=tuple(groups))
-        if re.search(r"\b(iand|ior|ixor|iadd|isub|ishl|ishr)\b", ref):
-            return CftaRequirements(required_live_op_groups=(_BIT_OPS,))
+        bit_ops_in_ref = sorted(
+            op for op in ("iand", "ior", "ixor", "iadd", "isub", "ishl", "ishr")
+            if re.search(rf"\b{op}\b", ref)
+        )
+        if bit_ops_in_ref:
+            return CftaRequirements(
+                required_live_op_groups=tuple(frozenset({op}) for op in bit_ops_in_ref),
+                passthrough_ablation=True,
+            )
 
     return None
 
@@ -113,13 +155,13 @@ class BenchmarkTask:
     reference_canonical: str
     score_fn: Callable[..., TierVerdict]
 
-    def system_prompt(self, tier: str) -> str:
+    def system_prompt(self, tier: str | TierSpec) -> str:
         return system_prompt_for(tier, self.language)
 
-    def reference_for_tier(self, tier: str) -> str:
+    def reference_for_tier(self, tier: str | TierSpec) -> str:
         return canonical_to_surface(self.reference_canonical, tier, self.language)
 
-    def score(self, auth: Authority, raw_output: str, *, tier: str, **kwargs) -> TierVerdict:
+    def score(self, auth: Authority, raw_output: str, *, tier: str | TierSpec, **kwargs) -> TierVerdict:
         return self.score_fn(auth, raw_output, tier=tier, **kwargs)
 
 
@@ -135,19 +177,26 @@ def build_benchmark_v1() -> list[BenchmarkTask]:
         + cftl_mixed.build_tasks()
     )
     for spec in cftl_specs:
-        meta_cache: dict[str, tuple[str, str, str]] = {}
+        meta_cache: dict[str, tuple[str, str, str, tuple[str, ...]]] = {}
 
-        def _make_cftl_scorer(s: CftlTaskSpec = spec, cache: dict[str, tuple[str, str, str]] = meta_cache):
-            def _score(auth: Authority, raw_output: str, *, tier: str, **kwargs) -> TierVerdict:
+        def _make_cftl_scorer(
+            s: CftlTaskSpec = spec,
+            cache: dict[str, tuple[str, str, str, tuple[str, ...]]] = meta_cache,
+        ):
+            def _score(auth: Authority, raw_output: str, *, tier: str | TierSpec, **kwargs) -> TierVerdict:
                 if "meta" not in cache:
                     g = auth.lang.compile_text(s.reference_canonical, f"<ref:{s.task_id}>").graph
                     integ = g.integrator[0] if isinstance(g.integrator, tuple) else str(g.integrator)
+                    req_ops = s.required_ops or tuple(
+                        sorted(set(g.op_counts().keys()) & _CFTL_DEDICATED_REQUIRED_OPS)
+                    )
                     cache["meta"] = (
                         s.expected_format or g.fmt.name,
                         s.expected_round or auth.softfloat.RND_NAMES[g.rnd],
                         s.expected_integrator or integ,
+                        req_ops,
                     )
-                exp_fmt, exp_rnd, exp_integ = cache["meta"]
+                exp_fmt, exp_rnd, exp_integ, req_ops = cache["meta"]
                 return verify_cftl_tier(
                     auth,
                     raw_output,
@@ -160,6 +209,7 @@ def build_benchmark_v1() -> list[BenchmarkTask]:
                     expected_format=exp_fmt,
                     expected_round=exp_rnd,
                     expected_integrator=exp_integ,
+                    required_ops=req_ops,
                     **kwargs,
                 )
             return _score
@@ -190,7 +240,7 @@ def build_benchmark_v1() -> list[BenchmarkTask]:
             r: CftaRequirements | None = reqs,
             bcache: dict[str, tuple[tuple[int, ...], ...]] = bits_cache,
         ):
-            def _score(auth: Authority, raw_output: str, *, tier: str, **kwargs) -> TierVerdict:
+            def _score(auth: Authority, raw_output: str, *, tier: str | TierSpec, **kwargs) -> TierVerdict:
                 ref_bits = None
                 if s.exact_bit_match:
                     if "bits" not in bcache:

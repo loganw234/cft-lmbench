@@ -38,7 +38,8 @@ from ..extract import (
     probe_reasoning_format,
     resolve_reasoning_format,
 )
-from ..prompts import PROMPT_VERSION, prompt_bundle_sha256
+from ..prompts import PROMPT_VERSION, prompt_bundle_sha256, prompt_sha256_by_tier
+from ..tiers import ALL_TIER_IDS, TierSpec, build_seeded_tier_spec
 from .stats import format_markdown_report, summarize_records
 
 
@@ -73,7 +74,7 @@ def _chat_completion_http(
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
-        "User-Agent": "cft-lmbench/0.1",
+        "User-Agent": "cft-lmbench/1.2",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -85,7 +86,15 @@ def _chat_completion_http(
     elapsed = time.monotonic() - t0
     data = json.loads(raw)
 
-    choice = (data.get("choices") or [{}])[0]
+    if not isinstance(data, dict):
+        raise RuntimeError(f"unexpected non-object API response: {raw[:200]}")
+    if data.get("error"):
+        raise RuntimeError(f"API error payload in HTTP 200 response: {data['error']}")
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise RuntimeError(f"API response missing choices: {raw[:300]}")
+
+    choice = choices[0] or {}
     msg = choice.get("message") or {}
     content = msg.get("content") or ""
     reasoning = msg.get("reasoning_content") or msg.get("reasoning") or None
@@ -96,6 +105,7 @@ def _chat_completion_http(
         "reasoning_content": reasoning,
         "finish_reason": finish_reason,
         "usage": usage,
+        "server_model": data.get("model"),
         "latency_s": round(elapsed, 3),
     }
 
@@ -135,6 +145,10 @@ def select_tasks(
     When `limit_per_tier` is set (e.g. smoke testing), selects evenly across
     languages and difficulties so every tier gets the EXACT same task subset!
     """
+    norm_tiers = tuple(str(t).strip().upper() for t in tiers)
+    invalid_tiers = [t for t in norm_tiers if t not in ALL_TIER_IDS]
+    if invalid_tiers:
+        raise ValueError(f"unknown tier(s): {invalid_tiers} (valid: {ALL_TIER_IDS})")
     all_tasks = build_benchmark_v1()
     filtered = [
         t for t in all_tasks
@@ -174,7 +188,7 @@ def select_tasks(
             idx += 1
         filtered = chosen
 
-    return [(tier, t) for tier in tiers for t in filtered]
+    return [(tier, t) for tier in norm_tiers for t in filtered]
 
 
 def run_api_eval(
@@ -197,8 +211,9 @@ def run_api_eval(
     interactive: bool = False,
     timeout_s: float = 300.0,
     extra_body: dict[str, Any] | None = None,
+    bijection_seed: int | None = None,
 ) -> dict[str, Any]:
-    """Execute a resumable OpenAI-compatible 4-tier evaluation and emit reports."""
+    """Execute a resumable OpenAI-compatible evaluation and emit reports."""
     auth = load_authority()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -215,6 +230,11 @@ def run_api_eval(
     if not work_items:
         raise ValueError("no benchmark tasks matched the requested filters")
 
+    def _tier_arg(tier_id: str, lang: str) -> str | TierSpec:
+        if bijection_seed is not None and tier_id in ("B", "C"):
+            return build_seeded_tier_spec(tier_id, lang, seed=bijection_seed)
+        return tier_id
+
     # Load existing completed records for exact resume.
     existing: dict[tuple[str, str, int], dict[str, Any]] = {}
     if jsonl_path.exists():
@@ -222,19 +242,22 @@ def run_api_eval(
             if not line.strip():
                 continue
             rec = json.loads(line)
-            key = (str(rec["tier"]), str(rec["task_id"]), int(rec.get("sample_idx", 0)))
+            norm_t = str(rec["tier"]).upper()
+            rec["tier"] = norm_t
+            key = (norm_t, str(rec["task_id"]), int(rec.get("sample_idx", 0)))
             existing[key] = rec
 
     # 1-sample preflight reasoning-format probe (when using 'auto' and starting fresh)
     if not skip_probe and resolved_fmt == "auto" and not existing:
         p_tier, p_task = work_items[0]
+        p_spec = _tier_arg(p_tier, p_task.language)
         print(f"[preflight] probing {model} on ({p_tier}, {p_task.task_id})...", flush=True)
         resp = _call_with_retry(
             lambda: _chat_completion_http(
                 base_url=base_url,
                 api_key=api_key,
                 model=model,
-                system_prompt=p_task.system_prompt(p_tier),
+                system_prompt=p_task.system_prompt(p_spec),
                 user_prompt=p_task.prompt,
                 max_tokens=max_tokens,
                 temperature=temperature,
@@ -261,7 +284,7 @@ def run_api_eval(
         v = p_task.score(
             auth,
             resp["content"],
-            tier=p_tier,
+            tier=p_spec,
             reasoning_format=resolved_fmt,
             reasoning_text=resp["reasoning_content"],
             finish_reason=resp["finish_reason"],
@@ -280,12 +303,14 @@ def run_api_eval(
             "canonical_hash": v.canonical_hash,
             "prior_leakage": v.prior_leakage,
             "prior_slip_pair": v.prior_slip_pair,
+            "prior_slip_pairs": list(v.prior_slip_pairs),
             "detected_format": v.detected_format,
             "metrics": v.metrics,
             "content": resp["content"],
             "reasoning_content": resp["reasoning_content"],
             "finish_reason": resp["finish_reason"],
             "usage": resp["usage"],
+            "server_model": resp.get("server_model"),
             "latency_s": resp["latency_s"],
             "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
@@ -306,15 +331,19 @@ def run_api_eval(
 
     write_lock = threading.Lock()
     score_lock = threading.Lock()
+    cancel_ev = threading.Event()
 
-    def _run_one(item: tuple[str, BenchmarkTask, int]) -> dict[str, Any]:
+    def _run_one(item: tuple[str, BenchmarkTask, int]) -> dict[str, Any] | None:
+        if cancel_ev.is_set():
+            return None
         tier, task, sidx = item
+        t_spec = _tier_arg(tier, task.language)
         resp = _call_with_retry(
             lambda: _chat_completion_http(
                 base_url=base_url,
                 api_key=api_key,
                 model=model,
-                system_prompt=task.system_prompt(tier),
+                system_prompt=task.system_prompt(t_spec),
                 user_prompt=task.prompt,
                 max_tokens=max_tokens,
                 temperature=temperature,
@@ -326,7 +355,7 @@ def run_api_eval(
             v = task.score(
                 auth,
                 resp["content"],
-                tier=tier,
+                tier=t_spec,
                 reasoning_format=resolved_fmt,
                 reasoning_text=resp["reasoning_content"],
                 finish_reason=resp["finish_reason"],
@@ -345,21 +374,36 @@ def run_api_eval(
             "canonical_hash": v.canonical_hash,
             "prior_leakage": v.prior_leakage,
             "prior_slip_pair": v.prior_slip_pair,
+            "prior_slip_pairs": list(v.prior_slip_pairs),
             "detected_format": v.detected_format,
             "metrics": v.metrics,
             "content": resp["content"],
             "reasoning_content": resp["reasoning_content"],
             "finish_reason": resp["finish_reason"],
             "usage": resp["usage"],
+            "server_model": resp.get("server_model"),
             "latency_s": resp["latency_s"],
             "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
 
+    first_exc: Exception | None = None
     if pending:
         with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
             futs = [pool.submit(_run_one, it) for it in pending]
             for fut in as_completed(futs):
-                rec = fut.result()
+                if fut.cancelled():
+                    continue
+                try:
+                    rec = fut.result()
+                except Exception as exc:
+                    if first_exc is None:
+                        first_exc = exc
+                        cancel_ev.set()
+                        for other in futs:
+                            other.cancel()
+                    continue
+                if rec is None:
+                    continue
                 key = (str(rec["tier"]), str(rec["task_id"]), int(rec["sample_idx"]))
                 with write_lock:
                     with open(jsonl_path, "a", encoding="utf-8", newline="\n") as fh:
@@ -373,13 +417,18 @@ def run_api_eval(
                         flush=True,
                     )
 
-    # Order records deterministically for summary.
+    if first_exc is not None:
+        raise first_exc
+
+    # Preserve deterministic ordering across all records present in this out_dir (A2-19)
     ordered_keys = [
         (tier, task.task_id, sidx)
         for tier, task in work_items
         for sidx in range(samples_per_task)
     ]
-    ordered_recs = [existing[k] for k in ordered_keys if k in existing]
+    seen_ordered = set(ordered_keys)
+    extra_keys = sorted(k for k in existing if k not in seen_ordered)
+    ordered_recs = [existing[k] for k in ordered_keys if k in existing] + [existing[k] for k in extra_keys]
 
     import hashlib as _hl
     manifest_sha = _hl.sha256(MANIFEST_PATH.read_bytes()).hexdigest() if MANIFEST_PATH.is_file() else None
@@ -390,6 +439,8 @@ def run_api_eval(
         "authority_python_tree": CFT_FP256_PYTHON_TREE,
         "prompt_version": PROMPT_VERSION,
         "prompt_bundle_sha256": prompt_bundle_sha256(),
+        "prompt_sha256_by_tier": prompt_sha256_by_tier(),
+        "bijection_seed": bijection_seed,
         "base_url": base_url,
         "max_tokens": max_tokens,
         "temperature": temperature,
@@ -399,7 +450,7 @@ def run_api_eval(
         "samples_per_task": samples_per_task,
         "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    summary = summarize_records(ordered_recs, model_name=model, run_meta=run_meta)
+    summary = summarize_records(ordered_recs, model_name=model, run_meta=run_meta, auth=auth)
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
     (out_dir / "report.md").write_text(format_markdown_report(summary), encoding="utf-8", newline="\n")
     return summary

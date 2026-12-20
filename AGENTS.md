@@ -54,7 +54,7 @@ an identical `core_experiment_sha256` (`scripts/build_rocrate.sh`), with offline
 | WSL `cft-gpu` | Ubuntu 24.04.5 LTS, Python 3.12.3, CUDA 12.9 & 13.3 | GPU 0: RTX 4070 (12 GiB, `sm_89`); GPU 1: RTX 5060 Ti (16 GiB, `sm_120`) | **All ML venvs, HF cache, eval runs** |
 | WSL `cft2204` | Ubuntu 22.04 (Vitis/Vivado FPGA distro) | same | Do **not** use for `cft-lmbench`; has no CUDA toolkit |
 
-**All heavy artifacts live under `/root/cft-llm-work/` or `/root/cft-lmbench-work/` inside WSL `cft-gpu`.**
+**All heavy artifacts live under `/root/cft-llm-work/` inside WSL `cft-gpu`.**
 Never put model weights, venvs, or HF caches on `/mnt/c`.
 
 ## Traps that have already bitten

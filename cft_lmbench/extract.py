@@ -84,13 +84,18 @@ REASONING_FORMATS_BY_NAME: dict[str, ReasoningFormat] = {
     fmt.name: fmt for fmt in REASONING_FORMATS
 }
 
-_FENCE_RE = re.compile(r"```([a-zA-Z0-9_+-]*)\s*\n(.*?)```", re.DOTALL)
+_FENCE_RE = re.compile(
+    r"(?m)^[ \t]*```[ \t]*([a-zA-Z0-9_+-]*)[^\n]*\r?\n(.*?)^[ \t]*```[ \t]*(?:\r?\n|\Z)",
+    re.DOTALL,
+)
+_FENCE_LINE_RE = re.compile(r"(?m)^[ \t]*```")
 
 # Patterns for unrecognized reasoning-like wrappers (never silently ignored).
 _UNKNOWN_REASONING_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"</?(?:scratchpad|thinking|analysis|reflection|cot|chain_of_thought|"
-        r"deliberation|deliberate|internal|inner_monologue|monologue|plan_trace)\b[^>]*>",
+        r"deliberation|deliberate|internal|inner_monologue|monologue|plan_trace|"
+        r"think|thought|reasoning)\b[^>]*>",
         re.IGNORECASE,
     ),
     re.compile(
@@ -98,7 +103,8 @@ _UNKNOWN_REASONING_PATTERNS: tuple[re.Pattern[str], ...] = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"\[/?(?:THOUGHT|REASONING|SCRATCHPAD|ANALYSIS|THINKING)\]",
+        r"\[/?(?:THINK|THOUGHT|REASONING|SCRATCHPAD|ANALYSIS|THINKING)\]",
+        re.IGNORECASE,
     ),
 )
 
@@ -112,6 +118,7 @@ class ExtractionResult:
     detected_format: str | None = None
     had_reasoning: bool = False
     unknown_tags: tuple[str, ...] = ()
+    extracted_reasoning: str = ""
 
 
 @dataclass(frozen=True)
@@ -155,7 +162,7 @@ def _find_unknown_reasoning_tags(text: str, known_tags: set[str]) -> tuple[str, 
     for pat in _UNKNOWN_REASONING_PATTERNS:
         for m in pat.finditer(text):
             tok = m.group(0)
-            if tok not in known_tags and tok not in found:
+            if tok not in found:
                 found.append(tok)
     return tuple(found)
 
@@ -163,38 +170,79 @@ def _find_unknown_reasoning_tags(text: str, known_tags: set[str]) -> tuple[str, 
 def _strip_format(
     text: str,
     fmt: ReasoningFormat,
-) -> tuple[str, bool, bool, str | None]:
-    """Apply one ReasoningFormat.
+) -> tuple[str, bool, bool, str | None, str]:
+    """Apply one ReasoningFormat with nesting & implicit-open hygiene (A1-07, A3-14).
 
-    Returns (cleaned_text, matched_this_format, is_unclosed, detail).
+    Returns (cleaned_text, matched_this_format, is_unclosed, detail, extracted_reasoning).
     """
     op, cl = fmt.open_tag, fmt.close_tag
+    # Case-insensitive matching for XML/bracket tags (`<think>`, `[THINK]`), exact for `<|...|>` tokens.
+    case_ins = not (op.startswith("<|") or cl.startswith("<|"))
+    flags = re.IGNORECASE if case_ins else 0
+    tok_re = re.compile(f"({re.escape(op)}|{re.escape(cl)})", flags)
+    op_cmp = op.lower() if case_ins else op
 
-    # Case 1: Explicit open tag present.
-    if op in text:
-        cleaned = text
-        while op in cleaned:
-            start = cleaned.find(op)
-            end = cleaned.find(cl, start + len(op))
-            if end < 0:
-                return (
-                    "",
-                    True,
-                    True,
-                    f"unclosed {op!r} block (missing closing {cl!r})",
-                )
-            cleaned = cleaned[:start] + cleaned[end + len(cl):]
-        # Clean stray Harmony end markers if present after final channel marker.
-        if fmt.name == "harmony":
-            cleaned = cleaned.replace("<|end|>", "").replace("<|return|>", "")
-        return cleaned, True, False, None
+    matches = list(tok_re.finditer(text))
+    if not matches:
+        return text, False, False, None, ""
 
-    # Case 2: Prompt-prefilled implicit open (completion starts inside reasoning and emits close tag).
-    if fmt.allow_implicit_open and cl in text:
-        idx = text.rfind(cl)
-        return text[idx + len(cl):], True, False, None
+    # Single-pass state machine supporting:
+    # 1. Leading implicit-open close tag (even if followed by explicit open/close blocks)
+    # 2. Properly nested explicit `<think>...<think>...</think>...</think>` blocks
+    # 3. Unclosed outer or inner blocks -> `is_unclosed=True`
+    out_parts: list[str] = []
+    trace_parts: list[str] = []
+    pos = 0
+    depth = 0
+    block_start = -1
+    matched = False
 
-    return text, False, False, None
+    for m in matches:
+        tok = m.group(0)
+        is_open = (tok.lower() == op_cmp) if case_ins else (tok == op)
+        if is_open:
+            if depth == 0:
+                out_parts.append(text[pos : m.start()])
+                block_start = m.end()
+            depth += 1
+            matched = True
+        else:
+            if depth > 0:
+                depth -= 1
+                if depth == 0:
+                    trace_parts.append(text[block_start : m.start()])
+                    pos = m.end()
+                    block_start = -1
+            elif fmt.allow_implicit_open:
+                # Implicit-open close tag: everything prior to this close tag was reasoning!
+                prior = "".join(out_parts) + text[pos : m.start()]
+                if prior:
+                    trace_parts.append(prior)
+                out_parts = []
+                pos = m.end()
+                matched = True
+            else:
+                # Stray closing tag for a format that does not allow implicit open.
+                continue
+
+    if depth > 0:
+        trace_parts.append(text[block_start:])
+        return (
+            "",
+            True,
+            True,
+            f"unclosed {op!r} block (missing closing {cl!r})",
+            "\n".join(p for p in trace_parts if p),
+        )
+
+    if not matched:
+        return text, False, False, None, ""
+
+    out_parts.append(text[pos:])
+    cleaned = "".join(out_parts)
+    if fmt.name == "harmony":
+        cleaned = cleaned.replace("<|end|>", "").replace("<|return|>", "")
+    return cleaned, True, False, None, "\n".join(p for p in trace_parts if p)
 
 
 def extract_program(
@@ -205,48 +253,55 @@ def extract_program(
     reasoning_text: str | None = None,
     finish_reason: str | None = None,
 ) -> ExtractionResult:
-    """Extract a `.cftl` or `.cfta` program with strict reasoning-trace hygiene.
-
-    Parameters
-    ----------
-    text:
-        Assistant `content` string (decoded with `skip_special_tokens=False` on
-        local vLLM / HF engines so reasoning tags are preserved).
-    expected_lang:
-        `"cftl"` or `"cfta"`.
-    reasoning_format:
-        `"auto"` (try all built-in formats + flag unknown wrappers), `"none"`
-        (non-reasoning model), a named format in `REASONING_FORMATS_BY_NAME`,
-        a `ReasoningFormat`, or a `(open_tag, close_tag)` tuple.
-    reasoning_text:
-        Optional structured API reasoning field (`message.reasoning_content` or
-        `message.reasoning`) when served separately from `content`.
-    finish_reason:
-        Optional completion finish reason (`"stop"`, `"length"`, etc.).
-    """
+    """Extract a `.cftl` or `.cfta` program with strict reasoning-trace hygiene."""
     spec = resolve_reasoning_format(reasoning_format)
-    has_api_reasoning = bool(reasoning_text and reasoning_text.strip())
+    api_trace = reasoning_text if isinstance(reasoning_text, str) and reasoning_text.strip() else ""
+    has_api_reasoning = bool(api_trace)
 
     if not text or not text.strip():
-        if has_api_reasoning or finish_reason == "length":
+        if finish_reason == "length":
             return ExtractionResult(
                 ok=False,
                 source="",
                 failure_code="truncated-thinking" if has_api_reasoning else "truncated-output",
-                failure_detail="generation hit length limit or returned empty content after reasoning",
+                failure_detail="generation hit length limit before producing final content",
                 detected_format="structured-api" if has_api_reasoning else None,
                 had_reasoning=has_api_reasoning,
+                extracted_reasoning=api_trace,
+            )
+        if has_api_reasoning:
+            if finish_reason == "stop":
+                return ExtractionResult(
+                    ok=False,
+                    source="",
+                    failure_code="no-code-block",
+                    failure_detail="model finished (stop) with reasoning trace but empty final content",
+                    detected_format="structured-api",
+                    had_reasoning=True,
+                    extracted_reasoning=api_trace,
+                )
+            return ExtractionResult(
+                ok=False,
+                source="",
+                failure_code="truncated-thinking",
+                failure_detail="model returned empty content after reasoning trace",
+                detected_format="structured-api",
+                had_reasoning=True,
+                extracted_reasoning=api_trace,
             )
         return ExtractionResult(False, "", "empty-response", "model output was empty")
 
     cleaned = text
     detected_fmt: str | None = "structured-api" if has_api_reasoning else None
     had_reasoning = has_api_reasoning
+    trace_chunks: list[str] = [api_trace] if api_trace else []
     known_tags: set[str] = set()
 
     if isinstance(spec, ReasoningFormat):
         known_tags.update((spec.open_tag, spec.close_tag))
-        cleaned, matched, unclosed, detail = _strip_format(cleaned, spec)
+        cleaned, matched, unclosed, detail, chunk = _strip_format(cleaned, spec)
+        if chunk:
+            trace_chunks.append(chunk)
         if unclosed:
             return ExtractionResult(
                 ok=False,
@@ -255,6 +310,7 @@ def extract_program(
                 failure_detail=detail or "unclosed reasoning block",
                 detected_format=spec.name,
                 had_reasoning=True,
+                extracted_reasoning="\n".join(trace_chunks),
             )
         if matched:
             detected_fmt = spec.name
@@ -262,24 +318,32 @@ def extract_program(
     elif spec == "auto":
         for fmt in REASONING_FORMATS:
             known_tags.update((fmt.open_tag, fmt.close_tag))
-        for fmt in REASONING_FORMATS:
-            nxt, matched, unclosed, detail = _strip_format(cleaned, fmt)
-            if unclosed:
-                return ExtractionResult(
-                    ok=False,
-                    source="",
-                    failure_code="truncated-thinking",
-                    failure_detail=detail or f"unclosed {fmt.name} reasoning block",
-                    detected_format=fmt.name,
-                    had_reasoning=True,
-                )
-            if matched:
-                cleaned = nxt
-                detected_fmt = fmt.name
-                had_reasoning = True
-                break
+        # Iterate all built-in formats to fixpoint so mixed formats never slip past an early break.
+        changed = True
+        while changed:
+            changed = False
+            for fmt in REASONING_FORMATS:
+                nxt, matched, unclosed, detail, chunk = _strip_format(cleaned, fmt)
+                if chunk:
+                    trace_chunks.append(chunk)
+                if unclosed:
+                    return ExtractionResult(
+                        ok=False,
+                        source="",
+                        failure_code="truncated-thinking",
+                        failure_detail=detail or f"unclosed {fmt.name} reasoning block",
+                        detected_format=fmt.name,
+                        had_reasoning=True,
+                        extracted_reasoning="\n".join(trace_chunks),
+                    )
+                if matched:
+                    cleaned = nxt
+                    if detected_fmt is None or detected_fmt == "structured-api":
+                        detected_fmt = fmt.name
+                    had_reasoning = True
+                    changed = True
 
-        # Check for unrecognized reasoning wrappers so we NEVER silently scrape inside one.
+        # Check for any remaining unrecognized or unmatched reasoning wrappers.
         unknown = _find_unknown_reasoning_tags(cleaned, known_tags)
         if unknown:
             return ExtractionResult(
@@ -293,25 +357,27 @@ def extract_program(
                 detected_format="unknown",
                 had_reasoning=True,
                 unknown_tags=unknown,
+                extracted_reasoning="\n".join(trace_chunks),
             )
+
+    full_trace = "\n".join(trace_chunks)
 
     # Fail closed on length-truncated completions (cft-llm R8 Astra F-02/F-03):
     # even if an earlier closed fence exists in `cleaned`, hitting the generation
     # token cap without EOS must never receive pass or partial credit.
     if finish_reason == "length":
-        has_fence = "```" in cleaned
-        code = "truncated-thinking" if (had_reasoning and not has_fence) else "truncated-output"
         return ExtractionResult(
             ok=False,
             source="",
-            failure_code=code,
+            failure_code="truncated-output",
             failure_detail="finish_reason='length' (generation hit token cap before EOS)",
             detected_format=detected_fmt,
             had_reasoning=had_reasoning,
+            extracted_reasoning=full_trace,
         )
 
-    # Refuse any trailing unclosed markdown fence (odd fence count), even if an earlier fence closed.
-    if cleaned.count("```") % 2 == 1:
+    # Refuse any trailing unclosed markdown fence (odd line-anchored fence count).
+    if len(_FENCE_LINE_RE.findall(cleaned)) % 2 == 1:
         return ExtractionResult(
             ok=False,
             source="",
@@ -319,6 +385,7 @@ def extract_program(
             failure_detail="unclosed markdown code fence",
             detected_format=detected_fmt,
             had_reasoning=had_reasoning,
+            extracted_reasoning=full_trace,
         )
 
     matches = list(_FENCE_RE.finditer(cleaned))
@@ -330,12 +397,23 @@ def extract_program(
                 chosen = m.group(2)
         if chosen is None:
             chosen = matches[-1].group(2)
+        if not chosen.strip():
+            return ExtractionResult(
+                ok=False,
+                source="",
+                failure_code="no-code-block",
+                failure_detail=f"empty {expected_lang} markdown code fence",
+                detected_format=detected_fmt,
+                had_reasoning=had_reasoning,
+                extracted_reasoning=full_trace,
+            )
         src = chosen.strip("\r\n") + "\n"
         return ExtractionResult(
             ok=True,
             source=src,
             detected_format=detected_fmt or "plain",
             had_reasoning=had_reasoning,
+            extracted_reasoning=full_trace,
         )
 
     stripped = cleaned.strip("\r\n")
@@ -345,6 +423,7 @@ def extract_program(
             source=stripped + "\n",
             detected_format=detected_fmt or "plain",
             had_reasoning=had_reasoning,
+            extracted_reasoning=full_trace,
         )
     return ExtractionResult(
         ok=False,
@@ -353,6 +432,7 @@ def extract_program(
         failure_detail=f"no {expected_lang} code found after reasoning trace",
         detected_format=detected_fmt,
         had_reasoning=had_reasoning,
+        extracted_reasoning=full_trace,
     )
 
 

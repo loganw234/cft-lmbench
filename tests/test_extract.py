@@ -106,3 +106,67 @@ def test_custom_reasoning_format_and_none_mode():
     plain = extract_program("```cftl\nsystem s\n```", expected_lang="cftl", reasoning_format="none")
     assert plain.ok
     assert plain.had_reasoning is False
+
+
+def test_a1_07_extract_hardened_edge_cases():
+    """Permanent regression gate for all Auditor 1 A1-07 extractor edge cases."""
+    # 1. Nested same-format tags (depth-aware: outer </think> closes block, decoy ignored)
+    nested = (
+        "<think>outer <think>inner ```cftl\nsystem decoy\n```</think> still thinking</think>\n"
+        "```cftl\nsystem nested_ok\n```\n"
+    )
+    r1 = extract_program(nested, expected_lang="cftl")
+    assert r1.ok, r1
+    assert r1.source == "system nested_ok\n"
+    assert "still thinking" in r1.extracted_reasoning
+
+    # 2. Case-insensitive <THINK>...</THINK> and unknown [thought]
+    upper_think = "<THINK>draft ```cftl\nBAD\n```</THINK>\n```cftl\nsystem upper_ok\n```"
+    r2 = extract_program(upper_think, expected_lang="cftl")
+    assert r2.ok, r2
+    assert r2.source == "system upper_ok\n"
+
+    unk_bracket = "[thought]draft[/thought]\n```cftl\nsystem real\n```"
+    r2b = extract_program(unk_bracket, expected_lang="cftl")
+    assert not r2b.ok
+    assert r2b.failure_code == "unknown-reasoning-format"
+
+    # 3. Multi-format fixpoint: <think> + <thought> both stripped before extraction
+    multi = "<think>first</think>\n<thought>second</thought>\n```cftl\nsystem multi_ok\n```"
+    r3 = extract_program(multi, expected_lang="cftl")
+    assert r3.ok, r3
+    assert r3.source == "system multi_ok\n"
+    assert "first" in r3.extracted_reasoning and "second" in r3.extracted_reasoning
+
+    # 4. Leading implicit-open close tag followed by explicit reasoning block
+    imp_exp = "prefill trace</think>\n<thought>second</thought>\n```cftl\nsystem both_ok\n```"
+    r4 = extract_program(imp_exp, expected_lang="cftl")
+    assert r4.ok, r4
+    assert r4.source == "system both_ok\n"
+
+    # 5. Fence header whitespace / trailing info + inline triple backticks in prose
+    prose_fence = (
+        "Use ``` to fence code in markdown.\n"
+        "``` cftl title=demo\n"
+        "system header_ok\n"
+        "```\n"
+    )
+    r5 = extract_program(prose_fence, expected_lang="cftl")
+    assert r5.ok, r5
+    assert r5.source == "system header_ok\n"
+
+    # 6. Empty code fence must be refused (no-code-block)
+    empty_fence = "```cftl\n   \n```\n"
+    r6 = extract_program(empty_fence, expected_lang="cftl")
+    assert not r6.ok
+    assert r6.failure_code == "no-code-block"
+
+    # 7. finish_reason='stop' with empty content + non-empty reasoning -> no-code-block (NOT truncated-thinking!)
+    r7 = extract_program("", expected_lang="cftl", reasoning_text="thought done", finish_reason="stop")
+    assert not r7.ok
+    assert r7.failure_code == "no-code-block"
+
+    # 8. Closed <think>...</think> with empty post-think + finish_reason='length' -> truncated-output
+    r8 = extract_program("<think>finished thinking</think>\n", expected_lang="cftl", finish_reason="length")
+    assert not r8.ok
+    assert r8.failure_code == "truncated-output"

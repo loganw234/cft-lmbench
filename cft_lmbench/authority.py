@@ -30,7 +30,7 @@ CFT_FP256_PYTHON_TREE = "8f9a480d7bef8d34bbdb2ecc61fd5051760965c0"
 CFT_LANG_VERSION = (1, 4)
 
 # Heavy artifacts (venv, HF cache, eval runs) live on WSL ext4, not C:\.
-DEFAULT_WORK_DIR = Path("/root/cft-lmbench-work")
+DEFAULT_WORK_DIR = Path("/root/cft-llm-work")
 
 # Four semantic-shift tiers (single-sourced here).
 TIER_IDS: tuple[str, ...] = ("A", "B", "C", "D")
@@ -288,17 +288,34 @@ def verify_authority_tree_integrity(
                 f"{actual_blob_sha} != HEAD {expected_blob_sha}"
             )
 
-    # 2b. Walk python/ directly to refuse any untracked .py files even if gitignored.
+    # 2b. Walk python/ directly to refuse ANY untracked importable/loadable file
+    #     (.py, .so, .pyd, .pth, .dll, .dylib, .egg, .whl, .zip) even if hidden via .git/info/exclude.
     py_dir = repo_root / "python"
-    for py_file in sorted(py_dir.rglob("*.py")):
-        rel_posix = py_file.relative_to(repo_root).as_posix()
-        if rel_posix not in tracked_python_blobs:
-            raise AuthorityDirtyError(f"cft-fp256 python tree contains untracked source file: {rel_posix}")
+    _IMPORTABLE_SUFFIXES = (".py", ".so", ".pyd", ".pth", ".dll", ".dylib", ".egg", ".whl", ".zip")
+    for entry in sorted(py_dir.rglob("*")):
+        if entry.is_dir():
+            continue
+        if ".pytest_cache" in entry.relative_to(py_dir).parts:
+            continue
+        if entry.is_symlink():
+            raise AuthorityDirtyError(
+                f"cft-fp256 python tree contains forbidden symlink: {entry.relative_to(repo_root)}"
+            )
+        rel_posix = entry.relative_to(repo_root).as_posix()
+        if rel_posix in tracked_python_blobs:
+            continue
+        if entry.suffix.lower() == ".pyc" and entry.parent.name == "__pycache__":
+            continue
+        if entry.suffix.lower() in _IMPORTABLE_SUFFIXES or ".so." in entry.name.lower():
+            raise AuthorityDirtyError(
+                f"cft-fp256 python tree contains untracked loadable file: {rel_posix}"
+            )
 
-    # 3. Refuse any .pyo, any sibling .pyc outside __pycache__/, and any orphan .pyc.
-    #    Note: load_authority() imports under an ephemeral sys.pycache_prefix so __pycache__/*.pyc
-    #    files from other Python versions on shared checkouts are never executed; strict_pycache=True
-    #    additionally enforces exact marshal bytecode equivalence on every __pycache__/*.pyc.
+    # 3. Refuse any .pyo, any sibling .pyc outside __pycache__/, any orphan .pyc, and ANY
+    #    tampered/stale .pyc matching this interpreter's cache tag (prevents lazy-import hijack
+    #    after load_authority() restores sys.pycache_prefix). When strict_pycache=True, enforce
+    #    exact marshal equality across all Python tags too.
+    cur_tag = getattr(sys.implementation, "cache_tag", None)
     for pyo in sorted(py_dir.rglob("*.pyo")):
         raise AuthorityDirtyError(
             f"cft-fp256 python tree contains unverified .pyo bytecode: {pyo.relative_to(repo_root)}"
@@ -309,7 +326,9 @@ def verify_authority_tree_integrity(
             raise AuthorityDirtyError(
                 f"cft-fp256 python tree contains unverified sibling bytecode outside __pycache__: {rel_pyc}"
             )
-        stem = pyc.name.split(".", 1)[0]
+        parts = pyc.name.split(".")
+        stem = parts[0]
+        tag = parts[1] if len(parts) >= 3 else None
         src_py = pyc.parent.parent / f"{stem}.py"
         if not src_py.is_file():
             raise AuthorityDirtyError(
@@ -446,10 +465,10 @@ def load_authority(
         )
 
     tracked_python_blobs: dict[str, str] | None = None
-    if require_exact_commit and require_clean_tree:
+    if require_clean_tree:
         tracked_python_blobs = verify_authority_tree_integrity(
             root,
-            expected_python_tree=expected_python_tree,
+            expected_python_tree=(expected_python_tree if require_exact_commit else None),
             strict_pycache=strict_pycache,
         )
 
@@ -471,6 +490,23 @@ def load_authority(
             seq = importlib.import_module("cft_golden.seq")
             softfloat = importlib.import_module("cft_golden.softfloat")
             cftc = importlib.import_module("cftc")
+            # Eagerly import every remaining cft_golden.* and cftc.* submodule under the
+            # ephemeral sys.pycache_prefix so NO submodule (e.g. cft_golden.lang.nesting)
+            # can ever be lazily imported from tampered on-disk __pycache__/*.pyc after return (A2-03).
+            for pkg_name in ("cft_golden", "cftc"):
+                pkg_dir = py_dir / pkg_name
+                if not pkg_dir.is_dir():
+                    continue
+                for sub_py in sorted(pkg_dir.rglob("*.py")):
+                    if sub_py.name == "__main__.py":
+                        continue
+                    rel_parts = sub_py.relative_to(py_dir).with_suffix("").parts
+                    if rel_parts[-1] == "__init__":
+                        mod_name = ".".join(rel_parts[:-1])
+                    else:
+                        mod_name = ".".join(rel_parts)
+                    if mod_name and mod_name not in sys.modules:
+                        importlib.import_module(mod_name)
         finally:
             sys.dont_write_bytecode = prev_dont_write
             sys.pycache_prefix = prev_pycache_prefix

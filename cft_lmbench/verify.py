@@ -28,9 +28,10 @@ from .extract import ExtractionResult, ReasoningFormat, extract_program
 from .requirements import CftaRequirements, check_cfta_requirements
 from .tiers import (
     CanonicalTokenLeakError,
+    TierSpec,
     apply_single_pair_swap,
-    get_tier_spec,
     present_tier_d_pairs,
+    resolve_tier_spec,
     surface_to_canonical,
 )
 
@@ -47,6 +48,7 @@ class TierVerdict:
     canonical_hash: str | None = None
     prior_leakage: bool = False
     prior_slip_pair: str | None = None
+    prior_slip_pairs: tuple[str, ...] = ()
     detected_format: str | None = None
     metrics: dict[str, Any] = field(default_factory=dict)
 
@@ -152,6 +154,7 @@ def _check_and_run_cftl(
     expected_format: str | None = None,
     expected_round: str | None = None,
     expected_integrator: str | None = None,
+    required_ops: Sequence[str] = (),
 ) -> tuple[bool, float, str | None, str, str | None, dict[str, Any]]:
     """Compile and numerically verify a canonical .cftl source via cft-fp256."""
     Refusal = auth.lang.Refusal
@@ -196,6 +199,18 @@ def _check_and_run_cftl(
             graph_sha,
             {},
         )
+    if required_ops:
+        present_ops = set(graph.op_counts().keys())
+        missing_ops = [op for op in required_ops if op not in present_ops]
+        if missing_ops:
+            return (
+                False,
+                0.25,
+                "cftl-missing-required-op",
+                f"prompt requires built-in op(s) {missing_ops}, missing from compiled StepGraph (got {sorted(present_ops)})",
+                graph_sha,
+                {"missing_required_ops": missing_ops},
+            )
 
     # Compile to sequencer .cfta image via cftc to verify end-to-end lowering
     try:
@@ -427,7 +442,7 @@ def verify_cftl_tier(
     auth: Authority,
     raw_output: str,
     *,
-    tier: str,
+    tier: str | TierSpec,
     n_steps: int,
     initial_states: Sequence[Sequence[int | Fraction | str]],
     reference_fn: Callable[[Sequence[Fraction], int], Sequence[mpmath.mpf]],
@@ -436,12 +451,13 @@ def verify_cftl_tier(
     expected_format: str | None = None,
     expected_round: str | None = None,
     expected_integrator: str | None = None,
+    required_ops: Sequence[str] = (),
     reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
     reasoning_text: str | None = None,
     finish_reason: str | None = None,
 ) -> TierVerdict:
     """Score a model's Tier-k .cftl output against the pinned cft-fp256 oracle."""
-    spec = get_tier_spec(tier, "cftl")
+    spec = resolve_tier_spec(tier, "cftl")
     ext = extract_program(
         raw_output,
         expected_lang="cftl",
@@ -462,7 +478,7 @@ def verify_cftl_tier(
         )
 
     try:
-        canonical_src = surface_to_canonical(ext.source, spec.tier, "cftl")
+        canonical_src = surface_to_canonical(ext.source, spec, "cftl")
     except CanonicalTokenLeakError as exc:
         return TierVerdict(
             spec.tier,
@@ -486,10 +502,12 @@ def verify_cftl_tier(
         expected_format=expected_format,
         expected_round=expected_round,
         expected_integrator=expected_integrator,
+        required_ops=required_ops,
     )
 
     prior_leak = False
     prior_slip: str | None = None
+    prior_slips: tuple[str, ...] = ()
     if spec.tier == "D" and not passed:
         a_passed, _, _, _, _, _ = _check_and_run_cftl(
             auth,
@@ -502,9 +520,11 @@ def verify_cftl_tier(
             expected_format=expected_format,
             expected_round=expected_round,
             expected_integrator=expected_integrator,
+            required_ops=required_ops,
         )
         prior_leak = a_passed
         if not prior_leak:
+            rescuers: list[str] = []
             for pair in present_tier_d_pairs(canonical_src, "cftl"):
                 reverted = apply_single_pair_swap(canonical_src, pair, "cftl")
                 s_ok, _, _, _, _, _ = _check_and_run_cftl(
@@ -518,10 +538,17 @@ def verify_cftl_tier(
                     expected_format=expected_format,
                     expected_round=expected_round,
                     expected_integrator=expected_integrator,
+                    required_ops=required_ops,
                 )
                 if s_ok:
-                    prior_slip = f"{pair[0]}<->{pair[1]}"
-                    break
+                    rescuers.append(f"{pair[0]} <-> {pair[1]}")
+            prior_slips = tuple(rescuers)
+            if len(rescuers) == 1:
+                prior_slip = rescuers[0]
+            elif len(rescuers) > 1:
+                prior_slip = "ambiguous"
+                metrics = dict(metrics)
+                metrics["prior_slip_candidates"] = list(rescuers)
 
     return TierVerdict(
         tier=spec.tier,
@@ -534,6 +561,7 @@ def verify_cftl_tier(
         canonical_hash=chash,
         prior_leakage=prior_leak,
         prior_slip_pair=prior_slip,
+        prior_slip_pairs=prior_slips,
         detected_format=ext.detected_format,
         metrics=metrics,
     )
@@ -543,7 +571,7 @@ def verify_cfta_tier(
     auth: Authority,
     raw_output: str,
     *,
-    tier: str,
+    tier: str | TierSpec,
     test_lanes: Sequence[tuple[int | Fraction | str, int | Fraction | str, int | Fraction | str]],
     reference_fn: Callable[[Fraction, Fraction, Fraction], Sequence[mpmath.mpf | Fraction | int | str]],
     rel_tol: float = 1e-12,
@@ -556,7 +584,7 @@ def verify_cfta_tier(
     finish_reason: str | None = None,
 ) -> TierVerdict:
     """Score a model's Tier-k .cfta output against the pinned cft-fp256 oracle."""
-    spec = get_tier_spec(tier, "cfta")
+    spec = resolve_tier_spec(tier, "cfta")
     ext = extract_program(
         raw_output,
         expected_lang="cfta",
@@ -577,7 +605,7 @@ def verify_cfta_tier(
         )
 
     try:
-        canonical_src = surface_to_canonical(ext.source, spec.tier, "cfta")
+        canonical_src = surface_to_canonical(ext.source, spec, "cfta")
     except CanonicalTokenLeakError as exc:
         return TierVerdict(
             spec.tier,
@@ -604,6 +632,7 @@ def verify_cfta_tier(
 
     prior_leak = False
     prior_slip: str | None = None
+    prior_slips: tuple[str, ...] = ()
     if spec.tier == "D" and not passed:
         a_passed, _, _, _, _, _ = _check_and_run_cfta(
             auth,
@@ -618,6 +647,7 @@ def verify_cfta_tier(
         )
         prior_leak = a_passed
         if not prior_leak:
+            rescuers = []
             for pair in present_tier_d_pairs(canonical_src, "cfta"):
                 reverted = apply_single_pair_swap(canonical_src, pair, "cfta")
                 s_ok, _, _, _, _, _ = _check_and_run_cfta(
@@ -632,8 +662,14 @@ def verify_cfta_tier(
                     requirements=requirements,
                 )
                 if s_ok:
-                    prior_slip = f"{pair[0]}<->{pair[1]}"
-                    break
+                    rescuers.append(f"{pair[0]} <-> {pair[1]}")
+            prior_slips = tuple(rescuers)
+            if len(rescuers) == 1:
+                prior_slip = rescuers[0]
+            elif len(rescuers) > 1:
+                prior_slip = "ambiguous"
+                metrics = dict(metrics)
+                metrics["prior_slip_candidates"] = list(rescuers)
 
     return TierVerdict(
         tier=spec.tier,
@@ -646,6 +682,7 @@ def verify_cfta_tier(
         canonical_hash=chash,
         prior_leakage=prior_leak,
         prior_slip_pair=prior_slip,
+        prior_slip_pairs=prior_slips,
         detected_format=ext.detected_format,
         metrics=metrics,
     )

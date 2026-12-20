@@ -11,11 +11,36 @@ from .schema import AuthorMetadata, DEFAULT_REPO_URL, RO_CRATE_VERSION
 
 def _fmt_bytes(n: int) -> str:
     val = float(n)
-    for unit in ("B", "KB", "MB", "GB"):
-        if val < 1024.0 or unit == "GB":
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if val < 1024.0 or unit == "GiB":
             return f"{val:.1f} {unit}" if unit != "B" else f"{int(val)} B"
         val /= 1024.0
     return f"{n} B"
+
+
+def _render_results_table(rows: list[dict[str, Any]], empty_msg: str) -> str:
+    if not rows:
+        return f"<p>{html.escape(empty_msg)}</p>"
+    e = html.escape
+    has_aplus = any(row.get("tier_aplus") not in (None, "", "-") for row in rows)
+    hdr = (
+        "<tr><th>Model</th><th>Tier A (canonical)</th>"
+        + ("<th>Tier A+ (canon+table)</th>" if has_aplus else "")
+        + "<th>Tier B (opaque-names)</th><th>Tier C (opaque-tokens)</th><th>Tier D (permuted)</th></tr>"
+    )
+    body = []
+    for row in rows:
+        body.append(
+            "<tr>"
+            f"<td><code>{e(str(row.get('model', '')))}</code></td>"
+            f"<td>{e(str(row.get('tier_a', '-')))}</td>"
+            + (f"<td>{e(str(row.get('tier_aplus', '-')))}</td>" if has_aplus else "")
+            + f"<td>{e(str(row.get('tier_b', '-')))}</td>"
+            f"<td>{e(str(row.get('tier_c', '-')))}</td>"
+            f"<td>{e(str(row.get('tier_d', '-')))}</td>"
+            "</tr>"
+        )
+    return f"<table><thead>{hdr}</thead><tbody>{''.join(body)}</tbody></table>"
 
 
 def render_preview_html(
@@ -27,26 +52,17 @@ def render_preview_html(
     payload_manifest: dict[str, Any],
     registered_audits: list[ParsedAuditReport],
     results_overview: list[dict[str, Any]],
+    rescored_overview: list[dict[str, Any]] | None = None,
+    rescored_version: str = "lmbench-v1.2",
 ) -> str:
     e = html.escape
-    rows_html = []
-    for row in results_overview:
-        rows_html.append(
-            "<tr>"
-            f"<td><code>{e(str(row.get('model', '')))}</code></td>"
-            f"<td>{e(str(row.get('tier_a', '-')))}</td>"
-            f"<td>{e(str(row.get('tier_b', '-')))}</td>"
-            f"<td>{e(str(row.get('tier_c', '-')))}</td>"
-            f"<td>{e(str(row.get('tier_d', '-')))}</td>"
-            "</tr>"
-        )
-    results_table = (
-        "<table><thead><tr><th>Model</th><th>Tier A (canonical)</th><th>Tier B (opaque-names)</th>"
-        "<th>Tier C (opaque-tokens)</th><th>Tier D (permuted)</th></tr></thead><tbody>"
-        + "".join(rows_html)
-        + "</tbody></table>"
-        if rows_html
-        else "<p>No archived model summaries packaged yet.</p>"
+    rescored_table = _render_results_table(
+        rescored_overview or [],
+        "No hardened rescored diagnostics packaged yet.",
+    )
+    baseline_table = _render_results_table(
+        results_overview,
+        "No archived lmbench-v1.0 baseline summaries packaged yet.",
     )
 
     audit_rows = []
@@ -104,8 +120,11 @@ def render_preview_html(
   <div><strong>Payload Size</strong></div><div>{payload_manifest.get("file_count", 0)} files ({e(_fmt_bytes(int(payload_manifest.get("total_bytes", 0))))})</div>
 </div>
 
-<h2>Archived Baseline Results</h2>
-{results_table}
+<h2>Hardened {e(rescored_version)} Rescored Results</h2>
+{rescored_table}
+
+<h2>Archived lmbench-v1.0 Baseline Results (Pre-Hardening)</h2>
+{baseline_table}
 
 <h2>Registered Independent Audits ({len(registered_audits)})</h2>
 {audits_html}

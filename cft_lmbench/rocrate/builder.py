@@ -44,6 +44,7 @@ from .audits import (
     ParsedAuditReport,
     build_audit_jsonld_entities,
     discover_audit_reports,
+    normalize_audit_slug,
     parse_and_validate_audit,
 )
 from .manifest import (
@@ -168,7 +169,31 @@ def _shallow_clone_commit(src_repo: Path, dst_dir: Path, expected_commit: str | 
     return cloned_head
 
 
-def _write_deterministic_tar_gz(out_path: Path, members: list[tuple[str, Path]]) -> int:
+_HOST_SANITIZE_SUBS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"/mnt/[a-zA-Z]/Users/[^/\s\"']+/\.gemini/antigravity/brain/[0-9a-f-]+/scratch/"), "<redacted-scratch>/"),
+    (re.compile(r"/mnt/[a-zA-Z]/Users/[^/\s\"']+/source/repos/"), "<repo-parent>/"),
+    (re.compile(r"/mnt/[a-zA-Z]/Users/[^/\s\"']+"), "<host-home>"),
+    (re.compile(r"[A-Za-z]:\\Users\\[^\\\s\"']+"), "<host-home>"),
+    (re.compile(r"/root/cft-llm-work/venv/bin/python[\d.]*"), "python3"),
+    (re.compile(r"/root/cft-llm-work/"), "<work-dir>/"),
+    (re.compile(r"https?://(?:192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?"), r"http://local-server\1"),
+)
+
+
+def _sanitize_host_text(text: str) -> str:
+    """Redact machine-local paths and RFC1918 private LAN IPs from staged metadata/logs (A2-04)."""
+    out = text
+    for pat, repl in _HOST_SANITIZE_SUBS:
+        out = pat.sub(repl, out)
+    return out
+
+
+def _write_deterministic_tar_gz(
+    out_path: Path,
+    members: list[tuple[str, Path]],
+    *,
+    sanitize_arcname_suffixes: tuple[str, ...] = (),
+) -> int:
     """Write a deterministic gzipped tarball (zero mtime/uid/gid, sorted member names)."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     count = 0
@@ -176,7 +201,10 @@ def _write_deterministic_tar_gz(out_path: Path, members: list[tuple[str, Path]])
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw_fh, mtime=0) as gz_fh:
             with tarfile.open(fileobj=gz_fh, mode="w") as tf:
                 for arcname, src in sorted(members, key=lambda pair: pair[0]):
-                    data = src.read_bytes()
+                    if sanitize_arcname_suffixes and arcname.endswith(sanitize_arcname_suffixes):
+                        data = _sanitize_host_text(src.read_text(encoding="utf-8", errors="replace")).encode("utf-8")
+                    else:
+                        data = src.read_bytes()
                     info = tarfile.TarInfo(name=arcname)
                     info.size = len(data)
                     info.mtime = 0
@@ -204,7 +232,11 @@ def _collect_runs_archive(runs_dir: Path, dst_tar_gz: Path) -> dict[str, Any]:
                 if f.is_file():
                     members.append((f"runs/{sub.name}/{fname}", f))
                     run_names.add(sub.name)
-    file_count = _write_deterministic_tar_gz(dst_tar_gz, members)
+    file_count = _write_deterministic_tar_gz(
+        dst_tar_gz,
+        members,
+        sanitize_arcname_suffixes=("/summary.json", "/report.md"),
+    )
     return {
         "run_count": len(run_names),
         "runs": sorted(run_names),
@@ -214,10 +246,23 @@ def _collect_runs_archive(runs_dir: Path, dst_tar_gz: Path) -> dict[str, Any]:
     }
 
 
-def _find_latest_passing_verify_run(repo_dir: Path) -> Path | None:
+def _required_verify_stages(repo_dir: Path) -> list[str]:
+    run_sh = repo_dir / "verify" / "run.sh"
+    if not run_sh.is_file():
+        return []
+    return re.findall(r'(?m)^stage\s+([a-z0-9-]+)\s+"', run_sh.read_text(encoding="utf-8"))
+
+
+def _find_latest_passing_verify_run(
+    repo_dir: Path,
+    *,
+    expected_commit: str | None = None,
+) -> Path | None:
+    """Return latest complete passing verify/run.sh receipt matching commit & all stages (A2-08)."""
     runs_dir = repo_dir / "verify" / "runs"
     if not runs_dir.is_dir():
         return None
+    req_stages = set(_required_verify_stages(repo_dir))
     candidates = sorted((d for d in runs_dir.iterdir() if d.is_dir()), reverse=True)
     for d in candidates:
         stages = d / "stages.jsonl"
@@ -226,20 +271,47 @@ def _find_latest_passing_verify_run(repo_dir: Path) -> Path | None:
         lines = [ln for ln in stages.read_text(encoding="utf-8").splitlines() if ln.strip()]
         if not lines:
             continue
-        parsed = [json.loads(ln) for ln in lines]
-        if parsed and all(r.get("verdict") == "ok" or r.get("status") == "PASS" for r in parsed):
+        try:
+            parsed = [json.loads(ln) for ln in lines]
+        except Exception:
+            continue
+        if not parsed:
+            continue
+        if expected_commit is not None:
+            commits = {str(r.get("commit") or "") for r in parsed}
+            if commits != {expected_commit}:
+                continue
+        # Latest verdict per stage (supports valid --resume runs with ok-cached)
+        latest_by_stage: dict[str, str] = {}
+        for r in parsed:
+            st = str(r.get("stage") or "")
+            v = str(r.get("verdict") or r.get("status") or "")
+            if st:
+                latest_by_stage[st] = v
+        if not latest_by_stage:
+            continue
+        if req_stages and not req_stages.issubset(latest_by_stage.keys()):
+            continue
+        if all(v in ("ok", "ok-cached", "PASS") for v in latest_by_stage.values()):
             return d
     return None
 
 
-def _collect_environment_lock(env_dir: Path, *, date_published: str) -> None:
+def _collect_environment_lock(
+    env_dir: Path,
+    *,
+    date_published: str,
+    cft_lmbench_commit: str | None = None,
+) -> None:
     """Capture deduplicated Python package lockfile and deterministic runtime metadata."""
     env_dir.mkdir(parents=True, exist_ok=True)
+    excluded_sibling_pkgs = {"cft-llm", "cft_llm", "cft-fp256", "cft_fp256"}
     pkgs: dict[str, str] = {}
     for dist in importlib.metadata.distributions():
-        name = dist.metadata.get("Name") or dist.name
-        if name:
-            pkgs[name.strip()] = str(dist.version).strip()
+        name = (dist.metadata.get("Name") or dist.name or "").strip()
+        if not name or name.lower() in excluded_sibling_pkgs:
+            continue
+        pkgs[name] = str(dist.version).strip()
     lock_lines = [f"{k}=={pkgs[k]}" for k in sorted(pkgs, key=lambda s: s.lower())]
     (env_dir / "requirements-lock.txt").write_text(
         "\n".join(lock_lines) + "\n", encoding="utf-8", newline="\n"
@@ -248,6 +320,7 @@ def _collect_environment_lock(env_dir: Path, *, date_published: str) -> None:
         "date_published": date_published,
         "python_version": platform.python_version(),
         "platform": platform.platform(),
+        "cft_lmbench_commit": cft_lmbench_commit,
         "cft_fp256_commit": CFT_FP256_COMMIT,
         "cft_fp256_python_tree": CFT_FP256_PYTHON_TREE,
         "cft_lang_version": f"{CFT_LANG_VERSION[0]}.{CFT_LANG_VERSION[1]}",
@@ -260,13 +333,63 @@ def _collect_environment_lock(env_dir: Path, *, date_published: str) -> None:
     )
 
 
+def _collect_rescored_overview(staged_repo: Path) -> tuple[list[dict[str, Any]], str]:
+    """Summarize hardened `docs/mechanistic_diagnostics.json` for `ro-crate-preview.html` (A2-10)."""
+    mech_p = staged_repo / "docs" / "mechanistic_diagnostics.json"
+    if not mech_p.is_file():
+        return [], "lmbench-v1.2"
+    try:
+        data = json.loads(mech_p.read_text(encoding="utf-8"))
+    except Exception:
+        return [], "lmbench-v1.2"
+    ver = str(data.get("scoring_version") or "lmbench-v1.2")
+    aplus_by_model: dict[str, dict[str, Any]] = {}
+    results_dir = staged_repo / "results"
+    if results_dir.is_dir():
+        for sub in sorted(results_dir.iterdir()):
+            if not sub.name.startswith("v1_2_aplus_"):
+                continue
+            sfile = sub / "summary.json"
+            if not sfile.is_file():
+                continue
+            try:
+                sdata = json.loads(sfile.read_text(encoding="utf-8"))
+                ap_info = (sdata.get("tiers") or {}).get("A+")
+                if isinstance(ap_info, dict):
+                    aplus_by_model[str(sdata.get("model") or sub.name)] = ap_info
+            except Exception:
+                continue
+    rows: list[dict[str, Any]] = []
+    for model, mdata in (data.get("models") or {}).items():
+        tiers_map = dict(mdata.get("tiers") or {})
+        if "A+" not in tiers_map and str(model) in aplus_by_model:
+            tiers_map["A+"] = aplus_by_model[str(model)]
+        def _fmt(t: str) -> str:
+            info = tiers_map.get(t)
+            if not isinstance(info, dict):
+                return "-"
+            ov = info.get("overall", info)
+            return f"{ov.get('passed', 0)}/{ov.get('n', 0)} ({100.0 * float(ov.get('pass_rate', 0.0)):.1f}%)"
+        rows.append({
+            "model": str(model),
+            "tier_a": _fmt("A"),
+            "tier_aplus": _fmt("A+"),
+            "tier_b": _fmt("B"),
+            "tier_c": _fmt("C"),
+            "tier_d": _fmt("D"),
+        })
+    return rows, ver
+
+
 def _collect_results_overview(staged_repo: Path) -> list[dict[str, Any]]:
-    """Summarize committed `results/*/summary.json` for `ro-crate-preview.html`."""
+    """Summarize archived `results/v1_1k_*/summary.json` for `ro-crate-preview.html`."""
     results_dir = staged_repo / "results"
     if not results_dir.is_dir():
         return []
     rows: list[dict[str, Any]] = []
     for sub in sorted(results_dir.iterdir()):
+        if not sub.name.startswith("v1_1k_"):
+            continue
         sfile = sub / "summary.json"
         if not sfile.is_file():
             continue
@@ -286,6 +409,7 @@ def _collect_results_overview(staged_repo: Path) -> list[dict[str, Any]]:
             {
                 "model": str(data.get("model") or sub.name),
                 "tier_a": _fmt("A"),
+                "tier_aplus": _fmt("A+"),
                 "tier_b": _fmt("B"),
                 "tier_c": _fmt("C"),
                 "tier_d": _fmt("D"),
@@ -334,19 +458,21 @@ export PYTHONDONTWRITEBYTECODE=1
 export CFT_FP256_DIR="$PWD/source/cft-fp256"
 export PYTHONPATH="$PWD/source/cft-lmbench"
 
-# 1. Verify pinned authority, frozen manifest, negative controls, and full pytest suite
-python3 -B -m pytest source/cft-lmbench/tests
+# 1. Verify pinned authority, frozen manifest, negative controls, and full pytest suite (read-only)
+python3 -B -m pytest -p no:cacheprovider source/cft-lmbench/tests
 
-# 2. Verify all 250 reference solutions + planted-fault audit stress controls
-python3 -B -m cft_lmbench.benchmark.audit_stress
+# 2. Verify all 250 reference solutions + planted-fault audit stress controls (fail-closed)
+python3 -B -m cft_lmbench.benchmark.audit_stress --check
 
-# 3. Unpack archived raw completions and re-score / recompute mechanistic diagnostics
+# 3. Unpack archived raw completions and re-score / recompute mechanistic + friction diagnostics
 mkdir -p "$W/evals"
 tar -xzf artifacts/evals/completions-archive.tar.gz -C "$W/evals"
-python3 -B -m cft_lmbench.eval.friction \\
-  --run deepseek-chat="$W/evals/runs/v1_1k_deepseek_chat/completions.jsonl" \\
-  --run deepseek-reasoner="$W/evals/runs/v1_1k_deepseek_reasoner/completions.jsonl" \\
-  --out-json "$W/friction_recomputed.json"
+python3 -B -m cft_lmbench.eval.mechanistic \\
+  --runs-root "$W/evals/runs" \\
+  --legacy-v1-0-hold-prompt-changed \\
+  --out-mechanistic "$W/mechanistic_recomputed.json" \\
+  --out-friction "$W/friction_recomputed.json" \\
+  --out-delta "$W/rescore_delta_recomputed.json"
 
 # 4. Prove the sealed crate remained 100% untouched
 bash validate.sh
@@ -376,10 +502,15 @@ export PYTHONPATH="$CRATE_DIR/source/cft-lmbench${PYTHONPATH:+:$PYTHONPATH}"
 
 PYTHON="${PYTHON:-}"
 if [ -z "$PYTHON" ]; then
-    if [ -x "/root/cft-llm-work/venv/bin/python" ]; then
-        PYTHON="/root/cft-llm-work/venv/bin/python"
-    else
+    if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "${VIRTUAL_ENV}/bin/python" ]; then
+        PYTHON="${VIRTUAL_ENV}/bin/python"
+    elif command -v python3 >/dev/null 2>&1; then
         PYTHON="$(command -v python3)"
+    elif command -v python >/dev/null 2>&1; then
+        PYTHON="$(command -v python)"
+    else
+        echo "FATAL: no Python 3 interpreter found (set PYTHON=/path/to/python3)" >&2
+        exit 127
     fi
 fi
 
@@ -593,7 +724,10 @@ def _build_rocrate_metadata(
             None,
         ),
         ("source/cft-lmbench/docs/LEDGER.md", "File", "Append-Only Verification & Experiment Ledger", "Chronological record of runs, catches, and rescore audits.", "text/markdown", None),
-        ("source/cft-lmbench/docs/v1_0_vs_v1_1_rescore_delta.json", "File", "v1.0 vs v1.1 Hardened Rescore Delta JSON", "Exact task-level pass/fail delta across all 5,672 archived completions.", "application/json", None),
+        ("source/cft-lmbench/docs/EXPERIMENT_PLAN.md", "File", "Pre-Registered Experiment Plan (lmbench-v1.2)", "Confirmatory hypotheses H1-H5, Holm-Bonferroni family, and staged L40S / >=80GB execution matrix.", "text/markdown", None),
+        ("source/cft-lmbench/docs/v1_0_vs_v1_1_rescore_delta.json", "File", "v1.0 vs v1.1 Hardened Rescore Delta JSON", "Historical task-level pass/fail delta across all 5,672 archived completions under v1.1.", "application/json", None),
+        ("source/cft-lmbench/docs/v1_0_vs_v1_2_rescore_delta.json", "File", "v1.0 vs v1.2 Hardened Rescore Delta JSON", "Exact task-level pass->fail and fail->pass delta across all 5,672 archived completions under v1.2.", "application/json", None),
+        ("source/cft-lmbench/docs/aplus_control_deepseek.json", "File", "DeepSeek Tier A+ (canonical-table) Control Analysis JSON", "Paired A / A+ / B / C / D McNemar, Holm-Bonferroni, and compute-tax controls on deepseek-chat and deepseek-reasoner.", "application/json", None),
         ("source/cft-lmbench/docs/reasoning_friction.json", "File", "Reasoning Friction & Calibration Analysis JSON", "Paired bootstrap compute-tax ratios, fail-vs-pass calibration, and Tier B/C self-catch rates.", "application/json", None),
         ("source/cft-lmbench/docs/mechanistic_diagnostics.json", "File", "Tier-D Single-Op Slips & Failure-Bucket Diagnostics JSON", "Pure prior leakage vs single-operator prior slips and authority-verified 11-bucket failure breakdown.", "application/json", None),
     ]
@@ -1223,8 +1357,23 @@ def run_roc_validator(
     return summary
 
 
+def _normalize_crate_permissions(crate_dir: Path) -> None:
+    """Normalize staged POSIX permissions (0o755 dirs/scripts, 0o644 regular files, A2-16)."""
+    root = crate_dir.resolve()
+    for p in sorted(root.rglob("*")):
+        if p.is_symlink():
+            continue
+        try:
+            if p.is_dir():
+                p.chmod(0o755)
+            elif p.is_file():
+                p.chmod(0o755 if p.suffix == ".sh" else 0o644)
+        except OSError:
+            pass
+
+
 def zip_crate(crate_dir: Path, out_zip: Path | None = None) -> Path:
-    """Package crate_dir into a clean RO-Crate .zip preserving empty .git subdirs."""
+    """Package crate_dir into a deterministic RO-Crate .zip (fixed mtime & POSIX modes, A2-16)."""
     root = crate_dir.resolve()
     zip_path = (out_zip or (root.parent / f"{root.name}.zip")).resolve()
     zip_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1233,19 +1382,26 @@ def zip_crate(crate_dir: Path, out_zip: Path | None = None) -> Path:
         tmp_zip.unlink()
 
     all_entries = sorted(root.rglob("*"))
+    fixed_dt = (1980, 1, 1, 0, 0, 0)
     with zipfile.ZipFile(tmp_zip, "w", allowZip64=True) as zf:
         for p in all_entries:
             rel = p.relative_to(root).as_posix()
             if p.is_dir():
                 if not any(p.iterdir()):
-                    zf.writestr(rel.rstrip("/") + "/", b"")
+                    zi = zipfile.ZipInfo(rel.rstrip("/") + "/", date_time=fixed_dt)
+                    zi.external_attr = (0o40755 << 16) | 0x10
+                    zf.writestr(zi, b"", compress_type=zipfile.ZIP_STORED)
             elif p.is_file():
                 comp = (
                     zipfile.ZIP_STORED
                     if p.suffix.lower() in PRECOMPRESSED_SUFFIXES
                     else zipfile.ZIP_DEFLATED
                 )
-                zf.write(p, arcname=rel, compress_type=comp)
+                zi = zipfile.ZipInfo(rel, date_time=fixed_dt)
+                zi.compress_type = comp
+                mode = 0o100755 if p.suffix == ".sh" else 0o100644
+                zi.external_attr = mode << 16
+                zf.writestr(zi, p.read_bytes(), compress_type=comp)
 
     tmp_zip.replace(zip_path)
     return zip_path
@@ -1285,6 +1441,7 @@ def _write_seal_layer(
         newline="\n",
     )
 
+    rescored_rows, rescored_ver = _collect_rescored_overview(crate_dir / "source" / "cft-lmbench")
     preview_html = render_preview_html(
         crate_version=crate_version,
         crate_profile=crate_profile,
@@ -1293,6 +1450,8 @@ def _write_seal_layer(
         payload_manifest=payload_manifest,
         registered_audits=audits,
         results_overview=_collect_results_overview(crate_dir / "source" / "cft-lmbench"),
+        rescored_overview=rescored_rows,
+        rescored_version=rescored_ver,
     )
     (crate_dir / "ro-crate-preview.html").write_text(preview_html, encoding="utf-8", newline="\n")
 
@@ -1370,11 +1529,23 @@ def build_crate(
         newline="\n",
     )
 
-    # 3. Latest passing verify/run.sh receipt (if present)
-    latest_verify = _find_latest_passing_verify_run(repo_abs)
+    # 3. Latest complete passing verify/run.sh receipt matching cft_lmbench_commit (sanitized, A2-04/A2-08)
+    latest_verify = _find_latest_passing_verify_run(repo_abs, expected_commit=cft_lmbench_commit)
     if latest_verify is not None:
         vr_dst = out_abs / "artifacts" / "verification" / "verify-run-receipt"
-        shutil.copytree(latest_verify, vr_dst)
+        vr_dst.mkdir(parents=True, exist_ok=True)
+        for src_item in sorted(latest_verify.iterdir()):
+            if not src_item.is_file():
+                continue
+            dst_item = vr_dst / src_item.name
+            if src_item.suffix in (".log", ".jsonl", ".txt", ".json"):
+                dst_item.write_text(
+                    _sanitize_host_text(src_item.read_text(encoding="utf-8", errors="replace")),
+                    encoding="utf-8",
+                    newline="\n",
+                )
+            else:
+                shutil.copy2(src_item, dst_item)
 
     # 4. Model metadata, SHA256SUMS.txt, and optional full-profile model/adapter tarballs
     models_dst = out_abs / "artifacts" / "models"
@@ -1424,7 +1595,11 @@ def build_crate(
     )
 
     # 5. Environment lockfiles (deterministic, no wall-clock timestamp)
-    _collect_environment_lock(out_abs / "environment", date_published=pub_date)
+    _collect_environment_lock(
+        out_abs / "environment",
+        date_published=pub_date,
+        cft_lmbench_commit=cft_lmbench_commit,
+    )
 
     # 6. Audits kit (`audits/` templates, schema, protocol, and any existing/extra reports)
     audits_src = repo_abs / "audits"
@@ -1467,7 +1642,8 @@ def build_crate(
     val_sh.write_text(_render_validate_sh(), encoding="utf-8", newline="\n")
     val_sh.chmod(0o755)
 
-    # 8. Hygiene & secret-leak scan BEFORE freezing Tier-1 payload manifest
+    # 8. Normalize POSIX permissions & run hygiene/secret scan BEFORE freezing Tier-1 payload manifest
+    _normalize_crate_permissions(out_abs)
     scan_for_leaks(out_abs)
 
     # 9. Tier-1 immutable payload_manifest.json
@@ -1560,12 +1736,41 @@ def register_audits(
 
     reports_dir = root / "audits" / "reports"
     reports_dir.mkdir(parents=True, exist_ok=True)
+    incoming_abs: list[Path] = []
     for src in add_audits or []:
         src_abs = src.resolve()
         if not src_abs.is_file():
             raise CrateArtifactMissingError(
                 f"Audit report not found: {src_abs}", code="audit-file-missing"
             )
+        incoming_abs.append(src_abs)
+
+    # Validate existing + incoming reports BEFORE copying into reports_dir so failed registration never dirties crate.
+    existing_reports = discover_audit_reports(root)
+    candidate_paths: list[Path] = list(existing_reports)
+    seen_names = {p.name for p in existing_reports}
+    for src_abs in incoming_abs:
+        if src_abs.name in seen_names:
+            candidate_paths = [src_abs if p.name == src_abs.name else p for p in candidate_paths]
+        else:
+            candidate_paths.append(src_abs)
+            seen_names.add(src_abs.name)
+
+    parsed_pre = [parse_and_validate_audit(p, root, allow_stale=allow_stale) for p in candidate_paths]
+    audit_ids = [a.audit_id for a in parsed_pre]
+    if len(audit_ids) != len(set(audit_ids)):
+        raise CrateError(
+            f"Duplicate audit_id detected among submitted reports: {audit_ids}",
+            code="audit-duplicate-id",
+        )
+    audit_slugs = [normalize_audit_slug(a.audit_id) for a in parsed_pre]
+    if len(audit_slugs) != len(set(audit_slugs)):
+        raise CrateError(
+            f"Normalized audit_id slug collision among submitted reports: {audit_ids} -> {audit_slugs}",
+            code="audit-duplicate-slug",
+        )
+
+    for src_abs in incoming_abs:
         dst = reports_dir / src_abs.name
         if src_abs != dst:
             shutil.copy2(src_abs, dst)
@@ -1586,12 +1791,6 @@ def register_audits(
         parse_and_validate_audit(p, root, allow_stale=allow_stale)
         for p in discover_audit_reports(root)
     ]
-    audit_ids = [a.audit_id for a in parsed_audits]
-    if len(audit_ids) != len(set(audit_ids)):
-        raise CrateError(
-            f"Duplicate audit_id detected among submitted reports: {audit_ids}",
-            code="audit-duplicate-id",
-        )
 
     author_dict = meta.get("author", {})
     author = author_override or AuthorMetadata(
@@ -1668,6 +1867,51 @@ def validate_crate(
         parse_and_validate_audit(p, root, allow_stale=allow_stale_audits)
         for p in discover_audit_reports(root)
     ]
+    audit_slugs = [normalize_audit_slug(a.audit_id) for a in parsed_audits]
+    if len(audit_slugs) != len(set(audit_slugs)):
+        raise CrateValidationError(
+            f"Normalized audit_id slug collision detected: {[a.audit_id for a in parsed_audits]}",
+            code="audit-duplicate-slug",
+        )
+
+    # Verify packaged cft-fp256 authority pin & python/ tree integrity (A2-22)
+    packaged_fp256 = root / "source" / "cft-fp256"
+    if packaged_fp256.is_dir():
+        with _no_bytecode():
+            load_authority(packaged_fp256, require_exact_commit=True, require_clean_tree=True)
+
+    # Verify archive_manifest.json matches completions-archive.tar.gz (A2-22)
+    arc_manifest_p = root / "artifacts" / "evals" / "archive_manifest.json"
+    arc_tar_p = root / "artifacts" / "evals" / "completions-archive.tar.gz"
+    if arc_manifest_p.is_file() and arc_tar_p.is_file():
+        arc_meta = json.loads(arc_manifest_p.read_text(encoding="utf-8"))
+        actual_arc_sha = sha256_file(arc_tar_p)
+        actual_arc_bytes = arc_tar_p.stat().st_size
+        if arc_meta.get("sha256") != actual_arc_sha or int(arc_meta.get("bytes", -1)) != actual_arc_bytes:
+            raise CrateValidationError(
+                "artifacts/evals/archive_manifest.json disagrees with completions-archive.tar.gz",
+                code="crate-archive-manifest-mismatch",
+            )
+
+    # Verify SHA256SUMS.txt matches every listed packaged file (A2-22)
+    sums_p = root / "artifacts" / "models" / "SHA256SUMS.txt"
+    if sums_p.is_file():
+        for raw_ln in sums_p.read_text(encoding="utf-8").splitlines():
+            ln = raw_ln.strip()
+            if not ln:
+                continue
+            parts = ln.split(None, 1)
+            if len(parts) != 2:
+                raise CrateValidationError(f"Malformed SHA256SUMS.txt line: {ln!r}", code="crate-sha256sums-invalid")
+            exp_hex, rel_target = parts[0], parts[1].strip()
+            target_p = root / rel_target
+            if target_p.is_file():
+                got_hex = sha256_file(target_p)
+                if got_hex != exp_hex:
+                    raise CrateValidationError(
+                        f"SHA256SUMS.txt mismatch for {rel_target}: expected {exp_hex}, got {got_hex}",
+                        code="crate-sha256sums-mismatch",
+                    )
 
     meta_path = root / "ro-crate-metadata.json"
     if not meta_path.is_file():
@@ -1680,20 +1924,21 @@ def validate_crate(
     graph_by_id = {n.get("@id"): n for n in graph_nodes}
     graph_ids = set(graph_by_id)
 
-    pm_node = graph_by_id.get("payload_manifest.json")
     expected_pm_sha = str(manifest_info.get("payload_manifest_sha256", ""))
-    if pm_node is not None and expected_pm_sha:
-        pm_desc = str(pm_node.get("description", ""))
-        m_sha = re.search(r"payload_manifest_sha256=([0-9a-f]{64})", pm_desc)
-        if m_sha is None or m_sha.group(1) != expected_pm_sha:
-            raise CrateValidationError(
-                f"ro-crate-metadata.json payload_manifest_sha256 mismatch: "
-                f"{m_sha.group(1) if m_sha else None!r} != {expected_pm_sha!r}",
-                code="rocrate-metadata-digest-mismatch",
-            )
+    for node_id in ("./", "payload_manifest.json"):
+        node = graph_by_id.get(node_id)
+        if node is not None and expected_pm_sha:
+            desc = str(node.get("description", ""))
+            m_sha = re.search(r"payload_manifest_sha256=([0-9a-f]{64})", desc)
+            if m_sha is None or m_sha.group(1) != expected_pm_sha:
+                raise CrateValidationError(
+                    f"ro-crate-metadata.json {node_id} payload_manifest_sha256 mismatch: "
+                    f"{m_sha.group(1) if m_sha else None!r} != {expected_pm_sha!r}",
+                    code="rocrate-metadata-digest-mismatch",
+                )
 
     for a in parsed_audits:
-        slug = re.sub(r"[^a-z0-9._-]+", "-", a.audit_id.lower()).strip("-")
+        slug = normalize_audit_slug(a.audit_id)
         if a.rel_posix not in graph_ids or f"#review-{slug}" not in graph_ids:
             raise CrateValidationError(
                 f"Audit report {a.rel_posix} exists on disk but is not registered in ro-crate-metadata.json. "

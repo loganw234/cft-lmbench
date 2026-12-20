@@ -27,7 +27,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         task_id="cfta_cmp_01_relu",
         family="cfta-compare-branch",
         difficulty="L1",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes ReLU(r0) = max(r0, 0) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes ReLU(r0) = maximum(r0, 0) and deposits 1 result.",
         reference_canonical=".format fp64\n.deposits 1\n.const ZERO = 0.0\nmax r3, r0, ZERO\ndeposit r3\nhalt\n",
         test_lanes=std,
         reference_fn=lambda a, b, c: [max(a, Fraction(0))],
@@ -57,7 +57,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         task_id="cfta_cmp_04_cap_one",
         family="cfta-compare-branch",
         difficulty="L1",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes min(r0, 1.0) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes minimum(r0, 1.0) and deposits 1 result.",
         reference_canonical=".format fp64\n.deposits 1\n.const ONE = 1.0\nmin r3, r0, ONE\ndeposit r3\nhalt\n",
         test_lanes=std,
         reference_fn=lambda a, b, c: [min(a, Fraction(1))],
@@ -67,7 +67,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         task_id="cfta_cmp_05_floor_neg_one",
         family="cfta-compare-branch",
         difficulty="L1",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes max(r0, -1.0) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes maximum(r0, -1.0) and deposits 1 result.",
         reference_canonical=".format fp64\n.deposits 1\n.const N1 = -1.0\nmax r3, r0, N1\ndeposit r3\nhalt\n",
         test_lanes=std,
         reference_fn=lambda a, b, c: [max(a, Fraction(-1))],
@@ -144,7 +144,7 @@ halt
         task_id="cfta_cmp_10_soft_threshold",
         family="cfta-compare-branch",
         difficulty="L2",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes max(r0 - r1, 0) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes maximum(r0 - r1, 0) and deposits 1 result.",
         reference_canonical="""\
 .format   fp64
 .deposits 1
@@ -180,7 +180,12 @@ select    r8, r6, r7, r5
 deposit   r8
 halt
 """,
-        test_lanes=(*std, (Fraction(-1), Fraction(5), Fraction(0)), (Fraction(4), Fraction(2), Fraction(0))),
+        test_lanes=(
+            *std,
+            (Fraction(-1), Fraction(5), Fraction(0)),
+            (Fraction(4), Fraction(2), Fraction(0)),
+            (Fraction(-3), Fraction(3), Fraction(0)),
+        ),
         reference_fn=lambda a, b, c: [a + b if abs(a) < abs(b) else b - a],
     ))
 
@@ -210,7 +215,7 @@ halt
         task_id="cfta_cmp_13_bounded_diff",
         family="cfta-compare-branch",
         difficulty="L2",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes min(|r0 - r1|, r2) for r2 > 0 and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes minimum(|r0 - r1|, r2) for r2 > 0 and deposits 1 result.",
         reference_canonical="""\
 .format   fp64
 .deposits 1
@@ -262,7 +267,7 @@ halt
         difficulty="L3",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program for signed soft-thresholding with threshold r1 > 0: "
-            "compute copy_sign(max(|r0| - r1, 0), r0) (magnitude of max(|r0| - r1, 0) with sign of r0) and deposit 1 result."
+            "compute copy_sign(maximum(|r0| - r1, 0), r0) (magnitude of maximum(|r0| - r1, 0) with sign of r0) and deposit 1 result."
         ),
         reference_canonical="""\
 .format   fp64
@@ -301,7 +306,13 @@ select    r7, N1, r6, r3
 deposit   r7
 halt
 """,
-        test_lanes=((Fraction(-3), Fraction(0), Fraction(0)), (Fraction(-1), Fraction(0), Fraction(0)), (Fraction(1, 2), Fraction(0), Fraction(0)), (Fraction(2), Fraction(0), Fraction(0))),
+        test_lanes=(
+            (Fraction(-3), Fraction(0), Fraction(0)),
+            (Fraction(-1), Fraction(0), Fraction(0)),
+            (Fraction(1, 2), Fraction(0), Fraction(0)),
+            (Fraction(1), Fraction(0), Fraction(0)),
+            (Fraction(4), Fraction(0), Fraction(0)),
+        ),
         reference_fn=lambda a, b, c: [Fraction(-1) if a < -1 else (Fraction(1) if a > 1 else a * Fraction(1, 2))],
     ))
 
@@ -385,7 +396,7 @@ halt
         difficulty="L3",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program: if r0 <= r1 and r1 <= r2 deposit r0 + r1 + r2; "
-            "otherwise deposit max(r0, r1) - min(r1, r2)."
+            "otherwise deposit maximum(r0, r1) - minimum(r1, r2)."
         ),
         reference_canonical="""\
 .format   fp64
@@ -402,7 +413,13 @@ select    r10, r6, r9, r5
 deposit   r10
 halt
 """,
-        test_lanes=((Fraction(1), Fraction(2), Fraction(3)), (Fraction(4), Fraction(2), Fraction(3)), (Fraction(1), Fraction(5), Fraction(2))),
+        test_lanes=(
+            (Fraction(1), Fraction(2), Fraction(3)),
+            (Fraction(4), Fraction(2), Fraction(3)),
+            (Fraction(1), Fraction(5), Fraction(2)),
+            (Fraction(2), Fraction(2), Fraction(5)),
+            (Fraction(1), Fraction(3), Fraction(3)),
+        ),
         reference_fn=lambda a, b, c: [a + b + c if (a <= b <= c) else max(a, b) - min(b, c)],
     ))
 
@@ -434,7 +451,15 @@ select    r10, N2, r9, r3
 deposit   r10
 halt
 """,
-        test_lanes=((Fraction(-5), Fraction(0), Fraction(0)), (Fraction(-1), Fraction(0), Fraction(0)), (Fraction(1), Fraction(0), Fraction(0)), (Fraction(3), Fraction(0), Fraction(0))),
+        test_lanes=(
+            (Fraction(-5), Fraction(0), Fraction(0)),
+            (Fraction(-2), Fraction(0), Fraction(0)),
+            (Fraction(-1), Fraction(0), Fraction(0)),
+            (Fraction(0), Fraction(0), Fraction(0)),
+            (Fraction(1), Fraction(0), Fraction(0)),
+            (Fraction(2), Fraction(0), Fraction(0)),
+            (Fraction(5), Fraction(0), Fraction(0)),
+        ),
         reference_fn=lambda a, b, c: [Fraction(-2) if a < -2 else (a - 1 if a < 0 else (a + 1 if a < 2 else Fraction(4)))],
     ))
 
@@ -444,7 +469,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that deposits 3 values per lane: "
-            "min(r0, r1), max(r0, r1), and 1.0 if r0 < r1 else 0.0."
+            "minimum(r0, r1), maximum(r0, r1), and 1.0 if r0 < r1 else 0.0."
         ),
         reference_canonical="""\
 .format   fp64
@@ -531,7 +556,13 @@ deposit   r4
 deposit   r7
 halt
 """,
-        test_lanes=((Fraction(0), Fraction(1), Fraction(3)), (Fraction(2), Fraction(1), Fraction(3)), (Fraction(5), Fraction(1), Fraction(3))),
+        test_lanes=(
+            (Fraction(0), Fraction(1), Fraction(3)),
+            (Fraction(1), Fraction(1), Fraction(3)),
+            (Fraction(2), Fraction(1), Fraction(3)),
+            (Fraction(3), Fraction(1), Fraction(3)),
+            (Fraction(5), Fraction(1), Fraction(3)),
+        ),
         reference_fn=lambda a, b, c: [min(c, max(b, a)), Fraction(1) if (a < b or a > c) else Fraction(0)],
         expected_format="fp128",
         rel_tol=1e-20,

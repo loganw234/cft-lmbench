@@ -22,8 +22,8 @@ from pathlib import Path
 import sys
 
 from ..authority import CFT_FP256_COMMIT, TIER_IDS, load_authority
-from ..prompts import PROMPT_VERSION, prompt_bundle_sha256
-from ..tiers import get_tier_spec
+from ..prompts import PROMPT_VERSION, prompt_bundle_sha256, prompt_sha256_by_tier
+from ..tiers import ALL_TIER_IDS, get_tier_spec, present_tier_d_pairs
 from .suite import SUITE_VERSION, build_benchmark_v1
 from .types import DIFFICULTIES
 
@@ -46,7 +46,7 @@ def _verify_one_task(task_id: str) -> tuple[dict[str, object] | None, str | None
 
     try:
         tier_hashes: dict[str, str] = {}
-        for tier in TIER_IDS:
+        for tier in ALL_TIER_IDS:
             surf = task.reference_for_tier(tier)
             v = task.score(auth, f"```{task.language}\n{surf}```", tier=tier)
             if not v.passed:
@@ -145,14 +145,22 @@ def compute_manifest(*, workers: int | None = None) -> dict[str, object]:
     by_family = Counter(str(r["family"]) for r in records)
     by_lang = Counter(str(r["language"]) for r in records)
 
+    pair_coverage: dict[str, dict[str, int]] = {"cftl": {}, "cfta": {}}
+    for t in tasks:
+        for pair in present_tier_d_pairs(t.reference_canonical, t.language):
+            label = f"{pair[0]} <-> {pair[1]}"
+            pair_coverage[t.language][label] = pair_coverage[t.language].get(label, 0) + 1
+    pair_coverage = {lang: dict(sorted(d.items())) for lang, d in pair_coverage.items()}
+
     return {
         "suite_version": SUITE_VERSION,
         "authority_commit": CFT_FP256_COMMIT,
         "prompt_version": PROMPT_VERSION,
         "prompt_bundle_sha256": prompt_bundle_sha256(),
+        "prompt_sha256_by_tier": prompt_sha256_by_tier(),
         "tier_spec_sha256": {
             f"{t}:{lang}": get_tier_spec(t, lang).sha256()
-            for t in TIER_IDS
+            for t in ALL_TIER_IDS
             for lang in ("cftl", "cfta")
         },
         "n_base_tasks": len(records),
@@ -160,6 +168,7 @@ def compute_manifest(*, workers: int | None = None) -> dict[str, object]:
         "by_language": dict(sorted(by_lang.items())),
         "by_difficulty": {d: by_diff.get(d, 0) for d in DIFFICULTIES},
         "by_family": dict(sorted(by_family.items())),
+        "tier_d_pair_coverage": pair_coverage,
         "heldout_programs_checked": len(heldout),
         "tasks": records,
     }

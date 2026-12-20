@@ -29,7 +29,7 @@ next u[i] = sin(u[i]) / 2 + 1/4 for i in 0..2
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(0), Fraction(1, 2), Fraction(1)),),
+        initial_states=((Fraction(0), Fraction(1, 2), Fraction(1)), (Fraction(-1, 2), Fraction(1, 4), Fraction(3, 2))),
         reference_fn=map_oracle(lambda s: [mpmath.sin(x) / 2 + mpmath.mpf("0.25") for x in s]),
     ))
 
@@ -50,7 +50,10 @@ next u[i] = cos(u[i] / 2) / 2 for i in 0..3
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(0), Fraction(1, 2), Fraction(1), Fraction(3, 2)),),
+        initial_states=(
+            (Fraction(0), Fraction(1, 2), Fraction(1), Fraction(3, 2)),
+            (Fraction(1), Fraction(0), Fraction(-1, 2), Fraction(2)),
+        ),
         reference_fn=map_oracle(lambda s: [mpmath.cos(x / 2) / 2 for x in s]),
     ))
 
@@ -71,7 +74,7 @@ next u[i] = exp(-u[i]) / 2 + 1/4 for i in 0..2
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(0), Fraction(1), Fraction(2)),),
+        initial_states=((Fraction(0), Fraction(1), Fraction(2)), (Fraction(1, 2), Fraction(3, 2), Fraction(3))),
         reference_fn=map_oracle(lambda s: [mpmath.exp(-x) / 2 + mpmath.mpf("0.25") for x in s]),
     ))
 
@@ -92,7 +95,10 @@ next u[i] = max(u[i] / 2 - 1/4, 0) for i in 0..3
 step map
 """,
         n_steps=3,
-        initial_states=((Fraction(-1), Fraction(1, 2), Fraction(2), Fraction(4)),),
+        initial_states=(
+            (Fraction(-1), Fraction(1, 2), Fraction(2), Fraction(4)),
+            (Fraction(3), Fraction(-2), Fraction(5), Fraction(1)),
+        ),
         reference_fn=map_oracle(lambda s: [max(x / 2 - mpmath.mpf("0.25"), mpmath.mpf(0)) for x in s]),
     ))
 
@@ -113,7 +119,7 @@ next u[i] = min(u[i] + 1/2, 2) for i in 0..2
 step map
 """,
         n_steps=3,
-        initial_states=((Fraction(0), Fraction(1), Fraction(2)),),
+        initial_states=((Fraction(0), Fraction(1), Fraction(2)), (Fraction(-1), Fraction(0), Fraction(1, 2))),
         reference_fn=map_oracle(lambda s: [min(x + mpmath.mpf("0.5"), mpmath.mpf(2)) for x in s]),
     ))
 
@@ -134,7 +140,10 @@ next u[i] = select(u[i] < 1, u[i] + 1/2, u[i] / 2) for i in 0..3
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(0), Fraction(1, 2), Fraction(1), Fraction(3)),),
+        initial_states=(
+            (Fraction(0), Fraction(1, 2), Fraction(1), Fraction(3)),
+            (Fraction(2), Fraction(0), Fraction(5, 2), Fraction(1, 4)),
+        ),
         reference_fn=map_oracle(lambda s: [x + mpmath.mpf("0.5") if x < 1 else x / 2 for x in s]),
     ))
 
@@ -158,7 +167,10 @@ next u[i] = u[i] / 2 + eps * (sin(u[i+1]) + sin(u[i-1])) for i in 0..3
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(0), Fraction(1, 2), Fraction(1), Fraction(-1, 2)),),
+        initial_states=(
+            (Fraction(0), Fraction(1, 2), Fraction(1), Fraction(-1, 2)),
+            (Fraction(1), Fraction(-1, 4), Fraction(0), Fraction(3, 2)),
+        ),
         reference_fn=map_oracle(lambda s: [s[i] / 2 + mpmath.mpf("0.25") * (mpmath.sin(s[(i + 1) % 4]) + mpmath.sin(s[(i - 1) % 4])) for i in range(4)]),
     ))
 
@@ -180,7 +192,10 @@ next u[i] = (u[i] + max(u[i-1], u[i+1])) / 2 for i in 0..3
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1), Fraction(4), Fraction(0), Fraction(2)),),
+        initial_states=(
+            (Fraction(1), Fraction(4), Fraction(0), Fraction(2)),
+            (Fraction(3), Fraction(0), Fraction(5), Fraction(1)),
+        ),
         reference_fn=map_oracle(lambda s: [(s[i] + max(s[(i - 1) % 4], s[(i + 1) % 4])) / 2 for i in range(4)]),
     ))
 
@@ -202,7 +217,10 @@ next u[i] = min(u[i], (u[i-1] + u[i+1]) / 2) + 1/4 for i in 0..3
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(3), Fraction(1), Fraction(2), Fraction(0)),),
+        initial_states=(
+            (Fraction(3), Fraction(1), Fraction(2), Fraction(0)),
+            (Fraction(0), Fraction(4), Fraction(1), Fraction(5)),
+        ),
         reference_fn=map_oracle(lambda s: [min(s[i], (s[(i - 1) % 4] + s[(i + 1) % 4]) / 2) + mpmath.mpf("0.25") for i in range(4)]),
     ))
 
@@ -224,7 +242,10 @@ next u[i] = (u[i] + exp(-abs(u[i+1] - u[i]))) / 2 for i in 0..3
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(0), Fraction(1), Fraction(1, 2), Fraction(2)),),
+        initial_states=(
+            (Fraction(0), Fraction(1), Fraction(1, 2), Fraction(2)),
+            (Fraction(2), Fraction(0), Fraction(3), Fraction(1)),
+        ),
         reference_fn=map_oracle(lambda s: [(s[i] + mpmath.exp(-abs(s[(i + 1) % 4] - s[i]))) / 2 for i in range(4)]),
     ))
 
@@ -246,7 +267,10 @@ next u[i] = u[i] / 2 + cos(u[i+1] - u[i-1]) / 4 for i in 0..4
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(0), Fraction(1, 2), Fraction(1), Fraction(-1, 2), Fraction(1, 4)),),
+        initial_states=(
+            (Fraction(0), Fraction(1, 2), Fraction(1), Fraction(-1, 2), Fraction(1, 4)),
+            (Fraction(1), Fraction(0), Fraction(-1, 2), Fraction(3, 4), Fraction(2)),
+        ),
         reference_fn=map_oracle(lambda s: [s[i] / 2 + mpmath.cos(s[(i + 1) % 5] - s[(i - 1) % 5]) / 4 for i in range(5)]),
     ))
 
@@ -268,7 +292,10 @@ next u[i] = select(u[i] < u[i+1], (u[i] + u[i+1]) / 2, u[i] * 3/4) for i in 0..3
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1), Fraction(3), Fraction(2), Fraction(4)),),
+        initial_states=(
+            (Fraction(1), Fraction(3), Fraction(2), Fraction(4)),
+            (Fraction(5), Fraction(1), Fraction(4), Fraction(2)),
+        ),
         reference_fn=map_oracle(lambda s: [(s[i] + s[(i + 1) % 4]) / 2 if s[i] < s[(i + 1) % 4] else s[i] * mpmath.mpf("0.75") for i in range(4)]),
     ))
 
@@ -293,7 +320,10 @@ next u[i] = (u[i-1] + 2 * u[i] + u[i+1]) / 4 for i in 1..2
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(-1), Fraction(1), Fraction(2), Fraction(4)),),
+        initial_states=(
+            (Fraction(-1), Fraction(1), Fraction(2), Fraction(4)),
+            (Fraction(2), Fraction(1), Fraction(2), Fraction(0)),
+        ),
         reference_fn=map_oracle(
             lambda s: [
                 max(s[0] / 2, mpmath.mpf(0)),
@@ -311,7 +341,7 @@ step map
         difficulty="L3",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 4-oscillator cyclic Kuramoto ring with state theta[4] cyclic and parameter K = 1/2: "
+            "for a 4-oscillator cyclic Kuramoto ring with a 4-element periodic state array theta[4] and parameter K = 1/2: "
             "for i in 0..3, dtheta[i]/dt = K * (sine(theta[i+1] - theta[i]) + sine(theta[i-1] - theta[i])). "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/8."
         ),
@@ -338,7 +368,7 @@ step rk4, h = 1/8
         difficulty="L3",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 4-node cyclic nonlinear heat ring with state u[4] cyclic and parameters D = 1/2, r = 1/4: "
+            "for a 4-node cyclic nonlinear heat ring with a 4-element periodic state array u[4] and parameters D = 1/2, r = 1/4: "
             "for i in 0..3, du[i]/dt = fused-multiply-add(D, u[i+1] - 2 * u[i] + u[i-1], -(r * u[i] * u[i])). "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
@@ -365,7 +395,7 @@ step rk4, h = 1/16
         difficulty="L3",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 3-particle cyclic Toda lattice with states q[3] cyclic, p[3] cyclic: "
+            "for a 3-particle cyclic Toda lattice with 3-element periodic state arrays q[3] and p[3]: "
             "for i in 0..2, dq[i]/dt = p[i], dp[i]/dt = natural_exponential(q[i-1] - q[i]) - natural_exponential(q[i] - q[i+1]). "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
@@ -397,7 +427,7 @@ step rk4, h = 1/16
         difficulty="L3",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 4-agent saturated consensus flow with state x[4] cyclic: "
+            "for a 4-agent saturated consensus flow with a 4-element periodic state array x[4]: "
             "for i in 0..3, dx[i]/dt = minimum(1, maximum(-1, x[i+1] - x[i])) + minimum(1, maximum(-1, x[i-1] - x[i])). "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
@@ -427,7 +457,7 @@ step rk4, h = 1/16
         difficulty="L3",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 3-node damped cyclic spring chain with states q[3] cyclic, v[3] cyclic and parameters k = 2, d = 1/4: "
+            "for a 3-node damped cyclic spring chain with 3-element periodic state arrays q[3] and v[3] and parameters k = 2, d = 1/4: "
             "for i in 0..2, dq[i]/dt = v[i], dv[i]/dt = fused-multiply-add(k, q[i+1] - 2 * q[i] + q[i-1], -(d * v[i])). "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
@@ -460,7 +490,7 @@ step rk4, h = 1/16
         difficulty="L3",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 4-variable cyclic Lorenz-96 model with state x[4] cyclic and forcing F = 4: "
+            "for a 4-variable cyclic Lorenz-96 model with a 4-element periodic state array x[4] and forcing F = 4: "
             "for i in 0..3, dx[i]/dt = fused-multiply-add(x[i+1] - x[i-2], x[i-1], F - x[i]). "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/32."
         ),
@@ -499,7 +529,10 @@ next u[i] = (log(u[i] + 1) + log(u[i+1] + 1)) / 2 + 1/2 for i in 0..3
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1), Fraction(2), Fraction(3), Fraction(1, 2)),),
+        initial_states=(
+            (Fraction(1), Fraction(2), Fraction(3), Fraction(1, 2)),
+            (Fraction(3), Fraction(1, 2), Fraction(1), Fraction(4)),
+        ),
         reference_fn=map_oracle(
             lambda s: [(mpmath.log(s[i] + 1) + mpmath.log(s[(i + 1) % 4] + 1)) / 2 + mpmath.mpf("0.5") for i in range(4)]
         ),
@@ -512,7 +545,7 @@ step map
         difficulty="L4",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 2-field 4-site cyclic lattice with states u[4] cyclic, v[4] cyclic: "
+            "for a 2-field 4-site cyclic lattice with 4-element periodic state arrays u[4] and v[4]: "
             "for i in 0..3, next u[i] = u[i] / 2 + sine(v[i+1] - v[i-1]) / 4, "
             "next v[i] = v[i] / 2 + cosine(u[i]) / 4."
         ),
@@ -526,7 +559,10 @@ next v[i] = v[i] / 2 + cos(u[i]) / 4 for i in 0..3
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1, 2), Fraction(0), Fraction(-1, 2), Fraction(1), Fraction(0), Fraction(1, 2), Fraction(1), Fraction(-1, 4)),),
+        initial_states=(
+            (Fraction(1, 2), Fraction(0), Fraction(-1, 2), Fraction(1), Fraction(0), Fraction(1, 2), Fraction(1), Fraction(-1, 4)),
+            (Fraction(1), Fraction(1, 2), Fraction(0), Fraction(-1, 2), Fraction(1, 4), Fraction(-1, 2), Fraction(0), Fraction(1)),
+        ),
         reference_fn=map_oracle(
             lambda s: [
                 *[s[i] / 2 + mpmath.sin(s[4 + (i + 1) % 4] - s[4 + (i - 1) % 4]) / 4 for i in range(4)],
@@ -541,7 +577,7 @@ step map
         difficulty="L4",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 4-site cyclic reaction-diffusion ring with states u[4] cyclic, v[4] cyclic and parameters Du = 1/4, Dv = 1/8, F = 1/20, k = 1/16: "
+            "for a 4-site cyclic reaction-diffusion ring with 4-element periodic state arrays u[4] and v[4] and parameters Du = 1/4, Dv = 1/8, F = 1/20, k = 1/16: "
             "for i in 0..3, du[i]/dt = fused-multiply-add(Du, u[i+1] - 2 * u[i] + u[i-1], -(u[i] * v[i] * v[i]) + F * (1 - u[i])), "
             "dv[i]/dt = fused-multiply-add(Dv, v[i+1] - 2 * v[i] + v[i-1], u[i] * v[i] * v[i] - (F + k) * v[i]). "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
@@ -573,7 +609,7 @@ step rk4, h = 1/16
         difficulty="L4",
         prompt=(
             "Write a CFTL program in 128-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 4-node cyclic phase ring with state phi[4] cyclic and parameter K = 3/4: "
+            "for a 4-node cyclic phase ring with a 4-element periodic state array phi[4] and parameter K = 3/4: "
             "for i in 0..3, dphi[i]/dt = K * sine(phi[i+1] - phi[i]) - phi[i] / 8. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
@@ -615,7 +651,11 @@ next u[i] = select(u[i] < (u[i-1] + u[i+1]) / 2, min(2, u[i] + 1/4), max(-2, u[i
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(0), Fraction(2), Fraction(-1), Fraction(1), Fraction(3, 2)),),
+        initial_states=(
+            (Fraction(0), Fraction(2), Fraction(-1), Fraction(1), Fraction(3, 2)),
+            (Fraction(2), Fraction(5), Fraction(2), Fraction(5), Fraction(2)),
+            (Fraction(-2), Fraction(-5), Fraction(-2), Fraction(-5), Fraction(-2)),
+        ),
         reference_fn=map_oracle(
             lambda s: [
                 min(mpmath.mpf(2), s[i] + mpmath.mpf("0.25"))
@@ -632,7 +672,7 @@ step map
         difficulty="L4",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "for a 4-site cyclic damped discrete sine-Gordon chain with states q[4] cyclic, p[4] cyclic and parameters c = 1/2, d = 1/8: "
+            "for a 4-site cyclic damped discrete sine-Gordon chain with 4-element periodic state arrays q[4] and p[4] and parameters c = 1/2, d = 1/8: "
             "for i in 0..3, dq[i]/dt = p[i], dp[i]/dt = c * (q[i+1] - 2 * q[i] + q[i-1]) - sine(q[i]) - d * p[i]. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),

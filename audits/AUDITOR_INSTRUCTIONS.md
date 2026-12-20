@@ -22,9 +22,9 @@ blind spot, or unsubstantiated claim cleanly without softening negative results.
 2. **Unit Tests & Planted-Fault Audit Stress Controls:**
    ```bash
    PYTHONDONTWRITEBYTECODE=1 CFT_FP256_DIR="$PWD/source/cft-fp256" PYTHONPATH="$PWD/source/cft-lmbench" \
-     python3 -B -m pytest source/cft-lmbench/tests
+     python3 -B -m pytest -p no:cacheprovider source/cft-lmbench/tests
    PYTHONDONTWRITEBYTECODE=1 CFT_FP256_DIR="$PWD/source/cft-fp256" PYTHONPATH="$PWD/source/cft-lmbench" \
-     python3 -B -m cft_lmbench.benchmark.audit_stress
+     python3 -B -m cft_lmbench.benchmark.audit_stress --check
    ```
 3. **Raw Transcript Replay & Mechanistic Verification:**
    Unpack `artifacts/evals/completions-archive.tar.gz` into `$W/evals` and independently spot-check
@@ -40,10 +40,10 @@ blind spot, or unsubstantiated claim cleanly without softening negative results.
 Every submitted `*.audit.md` report MUST evaluate all eight canonical claims in `claim_verifications`:
 
 - **`C-01`**: Authority pin (`cc7b5c620af6967309e54cc6b78a1221d272ec1c`, `python/` tree `8f9a480d7bef8d34bbdb2ecc61fd5051760965c0`, lang v1.4) and non-reimplementation invariant hold; drift/tamper is refused by named code.
-- **`C-02`**: All 250 reference tasks pass across Tiers A–D with exact Tier B/C/D bijections, zero canonical leakage in Tier B/C/D user prompts, and non-degeneracy against planted-fault stress checks.
-- **`C-03`**: Tier B (opaque-names) & Tier C (opaque-tokens) cleanly separate lexical priors from grammar/structure, with Tier `A+` (canonical-table) controlling for lookup-table prompt overhead.
+- **`C-02`**: All 250 reference tasks pass across Tiers A, A+, B, C, D with exact Tier B/C/D bijections, zero leaked technical canonical tokens or canonical code-syntax calls in Tier B/C/D user prompts, and non-degeneracy against planted-fault stress checks.
+- **`C-03`**: Tier B (opaque-names) & Tier C (opaque-tokens) cleanly separate lexical priors from grammar/structure, with Tier `A+` (canonical-table) implemented, unit-tested, and empirically evaluated on `deepseek-chat` and `deepseek-reasoner` (`N=500` `lmbench-v1.2` control completions) to decouple lookup-table prompt overhead from lexical stripping.
 - **`C-04`**: Tier D (permuted-semantics) reveals systematic pretraining prior interference (`pure_prior_leakage` + single-operator `prior_slip_pair`).
-- **`C-05`**: Hardened `lmbench-v1.1` rescoring across all 5,672 archived `v1.0` completions is mechanically reproducible from raw JSONL transcripts and discloses every `pass -> fail` delta.
+- **`C-05`**: Hardened `lmbench-v1.2` rescoring across archived `v1.0` completions is mechanically reproducible from raw JSONL transcripts and discloses every `pass -> fail` and `fail -> pass` delta.
 - **`C-06`**: Authority-backed 11-bucket failure decomposition, reasoning-friction/calibration metrics, and Tier B/C in-trace canonical self-catch rates are mechanically recomputable from raw completions.
 - **`C-07`**: Reported statistical intervals and hypothesis tests (Wilson 95% CIs, exact two-sided McNemar, Holm-Bonferroni, paired bootstrap CIs) are numerically sound and consistent with raw transcripts.
 - **`C-08`**: Dual-profile (`audit` + `full`) RO-Crate 1.2 packaging passes offline `validate.sh` with zero network traffic, zero secret/cache leaks, and identical `core_experiment_sha256`.

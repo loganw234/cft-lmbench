@@ -62,7 +62,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         task_id="cfta_arith_05_min_ab",
         family="cfta-arith-minmax",
         difficulty="L1",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes min(r0, r1) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes minimum(r0, r1) and deposits 1 result.",
         reference_canonical=".format fp64\n.deposits 1\nmin r3, r0, r1\ndeposit r3\nhalt\n",
         test_lanes=std,
         reference_fn=lambda a, b, c: [min(a, b)],
@@ -72,7 +72,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         task_id="cfta_arith_06_max_ab",
         family="cfta-arith-minmax",
         difficulty="L1",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes max(r0, r1) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes maximum(r0, r1) and deposits 1 result.",
         reference_canonical=".format fp64\n.deposits 1\nmax r3, r0, r1\ndeposit r3\nhalt\n",
         test_lanes=std,
         reference_fn=lambda a, b, c: [max(a, b)],
@@ -103,7 +103,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         task_id="cfta_arith_09_range_span",
         family="cfta-arith-minmax",
         difficulty="L2",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes max(r0, r1) - min(r0, r1) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes maximum(r0, r1) - minimum(r0, r1) and deposits 1 result.",
         reference_canonical=".format fp64\n.deposits 1\nmax r3, r0, r1\nmin r4, r0, r1\nsub r5, r3, r4\ndeposit r5\nhalt\n",
         test_lanes=std,
         reference_fn=lambda a, b, c: [max(a, b) - min(a, b)],
@@ -146,7 +146,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         task_id="cfta_arith_13_max3",
         family="cfta-arith-minmax",
         difficulty="L2",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes max(r0, r1, r2) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes maximum(r0, r1, r2) and deposits 1 result.",
         reference_canonical=".format fp64\n.deposits 1\nmax r3, r0, r1\nmax r4, r3, r2\ndeposit r4\nhalt\n",
         test_lanes=std,
         reference_fn=lambda a, b, c: [max(a, b, c)],
@@ -157,7 +157,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         task_id="cfta_arith_14_min3_plus_max3",
         family="cfta-arith-minmax",
         difficulty="L3",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes 2 * max(r0, r1, r2) - min(r0, r1, r2) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes 2 * maximum(r0, r1, r2) - minimum(r0, r1, r2) and deposits 1 result.",
         reference_canonical="""\
 .format   fp64
 .deposits 1
@@ -199,7 +199,7 @@ halt
         task_id="cfta_arith_16_linf_norm3",
         family="cfta-arith-minmax",
         difficulty="L3",
-        prompt="Write a 64-bit IEEE 754 CFTA program that computes the 3D L-infinity norm max(|r0|, |r1|, |r2|) and deposits 1 result.",
+        prompt="Write a 64-bit IEEE 754 CFTA program that computes the 3D L-infinity norm maximum(|r0|, |r1|, |r2|) and deposits 1 result.",
         reference_canonical="""\
 .format   fp64
 .deposits 1
@@ -211,7 +211,12 @@ max       r7, r6, r5
 deposit   r7
 halt
 """,
-        test_lanes=std,
+        test_lanes=(
+            *std,
+            (Fraction(-9), Fraction(2), Fraction(3)),
+            (Fraction(2), Fraction(-9), Fraction(3)),
+            (Fraction(2), Fraction(3), Fraction(-9)),
+        ),
         reference_fn=lambda a, b, c: [max(abs(a), abs(b), abs(c))],
     ))
 
@@ -354,7 +359,11 @@ halt
             (Fraction(1, 3), Fraction(1_000_000), Fraction(0)),
             (Fraction((1 << 52) + 1), Fraction(1, 2), Fraction(0)),
         ),
-        reference_fn=lambda a, b, c: [a + b, (a + b) - Fraction(float(a) + float(b))],
+        reference_fn=lambda a, b, c: (
+            lambda fa, fb: (
+                lambda s: [s, (fa + fb) - s]
+            )(Fraction(float(fa + fb)))
+        )(Fraction(float(a)), Fraction(float(b))),
         rel_tol=0.0,
         abs_tol=0.0,
         exact_bit_match=True,
@@ -366,7 +375,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 128-bit IEEE 754 CFTA program that deposits 2 values per lane: "
-            "(r0 + r1)^2 - (r1 - r2)^2, and max(|r0|, |r1|) - min(|r0|, |r2|)."
+            "(r0 + r1)^2 - (r1 - r2)^2, and maximum(|r0|, |r1|) - minimum(|r0|, |r2|)."
         ),
         reference_canonical="""\
 .format   fp128
@@ -431,7 +440,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that deposits 2 values per lane: "
-            "the quadratic discriminant r1^2 - 4 * r0 * r2, and max(0, r1^2 - 4 * r0 * r2)."
+            "the quadratic discriminant r1^2 - 4 * r0 * r2, and maximum(0, r1^2 - 4 * r0 * r2)."
         ),
         reference_canonical="""\
 .format   fp64

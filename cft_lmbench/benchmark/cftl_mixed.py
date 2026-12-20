@@ -163,7 +163,7 @@ step rk4, h = 1/8
         difficulty="L2",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with state x: let a = sine(x), let b = cosine(x), let r = square_root(a * a + b * b + 1); "
+            "with state x: let a = sine(x), let b = cosine(x), let r = square_root(a * a + 2 * b * b + 1); "
             "next x = (a + r) / 2."
         ),
         reference_canonical="""\
@@ -173,13 +173,13 @@ round rne
 state x
 let a = sin(x)
 let b = cos(x)
-let r = sqrt(a * a + b * b + 1)
+let r = sqrt(a * a + 2 * b * b + 1)
 next x = (a + r) / 2
 step map
 """,
         n_steps=4,
         initial_states=((Fraction(0),), (Fraction(1),)),
-        reference_fn=map_oracle(lambda s: [(mpmath.sin(s[0]) + mpmath.sqrt(mpmath.sin(s[0]) ** 2 + mpmath.cos(s[0]) ** 2 + 1)) / 2]),
+        reference_fn=map_oracle(lambda s: [(mpmath.sin(s[0]) + mpmath.sqrt(mpmath.sin(s[0]) ** 2 + 2 * mpmath.cos(s[0]) ** 2 + 1)) / 2]),
     ))
 
     T.append(CftlTaskSpec(
@@ -189,7 +189,7 @@ step map
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "with state x: let e = natural_exponential(-absolute_value(x)), let y = fused-multiply-add(e, 1/2, x / 4); "
-            "next x = select(x < 1/2, y + 1/4, y - 1/4)."
+            "if x < 1/2 then next x = y + 1/4 else next x = y - 1/4."
         ),
         reference_canonical="""\
 system dag_es
@@ -202,7 +202,7 @@ next x = select(x < 1/2, y + 1/4, y - 1/4)
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(0),), (Fraction(1),)),
+        initial_states=((Fraction(0),), (Fraction(1),), (Fraction(-1),), (Fraction(1, 2),)),
         reference_fn=map_oracle(
             lambda s: [
                 (mpmath.exp(-abs(s[0])) * mpmath.mpf("0.5") + s[0] / 4)
@@ -242,7 +242,7 @@ step map
         difficulty="L2",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with states (x, v): let drag = select(v > 0, 1/2, 1/8); "
+            "with states (x, v): let drag = 1/2 if v > 0 else 1/8; "
             "dx/dt = v, dv/dt = -(x + drag * v). Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
         reference_canonical="""\
@@ -289,7 +289,7 @@ step rk4, h = 1/16
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y): next x = base2_exponential(-absolute_value(y) / 2), "
-            "next y = select(x >= 1/2, y / 2 + 1/4, y / 2 - 1/4)."
+            "if x >= 1/2 then next y = y / 2 + 1/4 else next y = y / 2 - 1/4."
         ),
         reference_canonical="""\
 system exp2_sel2d
@@ -301,7 +301,12 @@ next y = select(x >= 1/2, y / 2 + 1/4, y / 2 - 1/4)
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1), Fraction(1)), (Fraction(1, 4), Fraction(-1))),
+        initial_states=(
+            (Fraction(1), Fraction(1)),
+            (Fraction(1, 4), Fraction(-1)),
+            (Fraction(1, 4), Fraction(-4)),
+            (Fraction(1, 2), Fraction(-4)),
+        ),
         reference_fn=map_oracle(
             lambda s: [mpmath.power(2, -abs(s[1]) / 2), s[1] / 2 + (mpmath.mpf("0.25") if s[0] >= mpmath.mpf("0.5") else mpmath.mpf("-0.25"))]
         ),
@@ -373,7 +378,7 @@ next y = log(x + 2) + 1/4
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1), Fraction(2)),),
+        initial_states=((Fraction(1), Fraction(2)), (Fraction(3), Fraction(1, 2))),
         reference_fn=map_oracle(lambda s: [mpmath.exp(-s[1] / 4) + mpmath.mpf("0.5"), mpmath.log(s[0] + 2) + mpmath.mpf("0.25")]),
         rel_tol=1e-18,
         abs_tol=1e-20,
@@ -385,7 +390,8 @@ step map
         difficulty="L3",
         prompt=(
             "Write a CFTL program in 128-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with state x > 0: dx/dt = expm1_primitive(-x / 4) + log1p_primitive(x / 2) / 2. "
+            "with state x > 0: dx/dt = exp_minus_one(-x / 4) + log_one_plus(x / 2) / 2 "
+            "(using the dedicated e^u - 1 and ln(1 + u) built-ins). "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
         reference_canonical="""\
@@ -421,7 +427,7 @@ next y = rootn(y + x, 3)
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1), Fraction(2)),),
+        initial_states=((Fraction(1), Fraction(2)), (Fraction(2), Fraction(1))),
         reference_fn=map_oracle(lambda s: [(s[0] / 2) ** 3 + mpmath.mpf("0.5"), mpmath.root(s[1] + s[0], 3)]),
         rel_tol=1e-18,
         abs_tol=1e-20,
@@ -444,7 +450,7 @@ next x = (sin(x) + 1/3) / 2
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1, 2),),),
+        initial_states=((Fraction(1, 2),), (Fraction(-1, 2),)),
         reference_fn=map_oracle(lambda s: [(mpmath.sin(s[0]) + mpmath.mpf(1) / 3) / 2]),
         rel_tol=1e-18,
         abs_tol=1e-20,
@@ -468,7 +474,7 @@ next y = acos(y / 3) / 4
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1, 2), Fraction(1, 2)),),
+        initial_states=((Fraction(1, 2), Fraction(1, 2)), (Fraction(-1, 2), Fraction(1, 4))),
         reference_fn=map_oracle(lambda s: [mpmath.asin(s[0] / 3) + mpmath.mpf("0.125"), mpmath.acos(s[1] / 3) / 4]),
         rel_tol=1e-18,
         abs_tol=1e-20,
@@ -492,7 +498,7 @@ next y = log2(y + x + 1) / 2 + 1
 step map
 """,
         n_steps=4,
-        initial_states=((Fraction(1), Fraction(2)),),
+        initial_states=((Fraction(1), Fraction(2)), (Fraction(2), Fraction(1))),
         reference_fn=map_oracle(lambda s: [mpmath.power(2, -s[0] / 3), mpmath.log(s[1] + s[0] + 1, 2) / 2 + 1]),
         rel_tol=1e-18,
         abs_tol=1e-20,
@@ -533,7 +539,7 @@ step rk4, h = 1/16
         prompt=(
             "Write a CFTL discrete map in 256-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) > 0: "
-            "let e = expm1_primitive(x / 8), let l = log1p_primitive(y / 4); "
+            "let e = exp_minus_one(x / 8), let l = log_one_plus(y / 4) (using the dedicated e^u - 1 and ln(1 + u) built-ins); "
             "next x = (e + l) / 2 + 1/4, next y = natural_logarithm(2 + e) / 2 + 1/8."
         ),
         reference_canonical="""\
@@ -548,7 +554,7 @@ next y = log(2 + e) / 2 + 1/8
 step map
 """,
         n_steps=3,
-        initial_states=((Fraction(1, 2), Fraction(1)),),
+        initial_states=((Fraction(1, 2), Fraction(1)), (Fraction(1), Fraction(2))),
         reference_fn=map_oracle(
             lambda s: [
                 (mpmath.expm1(s[0] / 8) + mpmath.log1p(s[1] / 4)) / 2 + mpmath.mpf("0.25"),
@@ -598,7 +604,7 @@ step rk4, h = 1/32
             "Write a CFTL discrete map in 256-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y): "
             "let lo = minimum(x, y), let hi = maximum(x, y); "
-            "next x = select(x < y, sine(lo) + 1/2, cosine(hi) + 1/4), "
+            "if x < y then next x = sine(lo) + 1/2 else next x = cosine(hi) + 1/4; "
             "next y = (lo + hi) / 2."
         ),
         reference_canonical="""\
@@ -613,7 +619,7 @@ next y = (lo + hi) / 2
 step map
 """,
         n_steps=3,
-        initial_states=((Fraction(1, 2), Fraction(3, 2)), (Fraction(2), Fraction(1, 2))),
+        initial_states=((Fraction(1, 2), Fraction(3, 2)), (Fraction(2), Fraction(1, 2)), (Fraction(1), Fraction(1))),
         reference_fn=map_oracle(
             lambda s: [
                 mpmath.sin(min(s[0], s[1])) + mpmath.mpf("0.5") if s[0] < s[1] else mpmath.cos(max(s[0], s[1])) + mpmath.mpf("0.25"),
