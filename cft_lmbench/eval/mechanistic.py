@@ -1,11 +1,11 @@
-"""Parallel CPU-only mechanistic diagnostics & hardened lmbench-v1.2 rescoring over archived runs.
+"""Parallel CPU-only mechanistic diagnostics & hardened lmbench-v1.3 rescoring over archived runs.
 
 Replays all archived `runs/v1_1k_*/completions.jsonl` completions through the pinned
-`cft-fp256` authority under hardened `lmbench-v1.2` verification and produces mutually
+`cft-fp256` authority under hardened `lmbench-v1.3` verification and produces mutually
 consistent, mechanically reproducible JSON artifacts:
 
 1. `mechanistic_diagnostics.json`:
-   - Exact hardened v1.2 pass rates + Wilson 95% CIs + exact McNemar & Holm-Bonferroni
+   - Exact hardened v1.3 pass rates + Wilson 95% CIs + exact McNemar & Holm-Bonferroni
      adjusted p-values per model × tier (and cross-model family-wide Holm-Bonferroni).
    - Authority-backed 11-bucket mutually exclusive failure decomposition (`FAILURE_BUCKETS`).
    - Tier-D prior-interference decomposition into `passed`, `pure_prior_leakage`,
@@ -13,12 +13,12 @@ consistent, mechanically reproducible JSON artifacts:
      `sin <-> cos`, `ambiguous`, etc., and by language `.cftl` vs `.cfta`), and `other_failure`.
 2. `reasoning_friction.json` (optional via `--out-friction`):
    - Runs `cft_lmbench.eval.friction.analyze_model_friction` directly on the identical
-     hardened `lmbench-v1.2` rescored rows so pass/fail calibration, compute-tax bootstrap
+     hardened `lmbench-v1.3` rescored rows so pass/fail calibration, compute-tax bootstrap
      95% CIs, and Tier B/C in-trace canonical self-catch rates match `mechanistic_diagnostics.json`
      1-to-1.
-3. `v1_0_vs_v1_2_rescore_delta.json` (optional via `--out-delta`):
+3. `v1_0_vs_v1_3_rescore_delta.json` (optional via `--out-delta`):
    - Exact per-row audit of every `pass_to_fail` and `fail_to_pass` verdict change between
-     the archived `completions.jsonl` verdicts and hardened `lmbench-v1.2`.
+     the archived `completions.jsonl` verdicts and hardened `lmbench-v1.3`.
 """
 
 from __future__ import annotations
@@ -77,8 +77,22 @@ def _init_worker(cft_fp256_dir: str | None) -> None:
     _WORKER_TASKS = {t.task_id: t for t in build_benchmark_v1()}
 
 
-def _score_chunk(payload: tuple[list[dict[str, Any]], bool]) -> list[dict[str, Any]]:
-    rows, hold_v1_0_prompt_changed = payload
+def _detect_run_reasoning_format(jsonl_path: Path) -> str:
+    """Read `reasoning_format` from sibling `summary.json['meta']` if present (R2-06)."""
+    sib = jsonl_path.parent / "summary.json"
+    if sib.is_file():
+        try:
+            meta = json.loads(sib.read_text(encoding="utf-8")).get("meta") or {}
+            rf = meta.get("reasoning_format")
+            if isinstance(rf, str) and rf.strip():
+                return rf.strip()
+        except Exception:
+            pass
+    return "auto"
+
+
+def _score_chunk(payload: tuple[list[dict[str, Any]], bool, str]) -> list[dict[str, Any]]:
+    rows, hold_v1_0_prompt_changed, reasoning_format = payload
     assert _WORKER_AUTH is not None and _WORKER_TASKS is not None
     out: list[dict[str, Any]] = []
     for row in rows:
@@ -90,6 +104,7 @@ def _score_chunk(payload: tuple[list[dict[str, Any]], bool]) -> list[dict[str, A
             ext = extract_program(
                 str(row.get("content") or ""),
                 expected_lang=str(row.get("language") or "cfta"),
+                reasoning_format=reasoning_format,
                 reasoning_text=row.get("reasoning_content") or row.get("reasoning"),
                 finish_reason=row.get("finish_reason"),
             )
@@ -101,7 +116,9 @@ def _score_chunk(payload: tuple[list[dict[str, Any]], bool]) -> list[dict[str, A
                 rescored["prior_leakage"] = False
             rescored["prior_slip_pair"] = None
             rescored["prior_slip_pairs"] = []
-            rescored["bucket"] = classify_row_bucket(rescored, auth=_WORKER_AUTH)
+            rescored["bucket"] = classify_row_bucket(
+                rescored, auth=_WORKER_AUTH, reasoning_format=reasoning_format
+            )
             out.append(rescored)
             continue
 
@@ -110,6 +127,7 @@ def _score_chunk(payload: tuple[list[dict[str, Any]], bool]) -> list[dict[str, A
             _WORKER_AUTH,
             str(row.get("content") or ""),
             tier=tier,
+            reasoning_format=reasoning_format,
             reasoning_text=row.get("reasoning_content") or row.get("reasoning"),
             finish_reason=row.get("finish_reason"),
         )
@@ -121,7 +139,9 @@ def _score_chunk(payload: tuple[list[dict[str, Any]], bool]) -> list[dict[str, A
         rescored["prior_slip_pair"] = v.prior_slip_pair
         rescored["prior_slip_pairs"] = list(v.prior_slip_pairs)
         rescored["metrics"] = v.metrics
-        rescored["bucket"] = classify_row_bucket(rescored, auth=_WORKER_AUTH)
+        rescored["bucket"] = classify_row_bucket(
+            rescored, auth=_WORKER_AUTH, reasoning_format=reasoning_format
+        )
         out.append(rescored)
     return out
 
@@ -259,9 +279,11 @@ def _build_rescore_delta(
             tiers_summary[t] = {
                 "n": nt,
                 "v1_0_passed": o_pass,
-                "v1_2_passed": n_pass,
+                "rescored_passed": n_pass,
+                "v1_3_passed": n_pass,
                 "v1_0_pct": round(100.0 * o_pass / nt, 2) if nt else 0.0,
-                "v1_2_pct": round(100.0 * n_pass / nt, 2) if nt else 0.0,
+                "rescored_pct": round(100.0 * n_pass / nt, 2) if nt else 0.0,
+                "v1_3_pct": round(100.0 * n_pass / nt, 2) if nt else 0.0,
                 "delta_count": n_pass - o_pass,
             }
 
@@ -287,12 +309,12 @@ def _build_rescore_delta(
             sorted(V1_0_PROMPT_CHANGED_TASKS) if hold_v1_0_prompt_changed else []
         ),
         "note": (
-            "Offline rescore of archived lmbench-v1.0 completions under hardened lmbench-v1.2 "
-            "(all v1.1 hardening plus A1-01 position-aware .cfta alias-safe token-leak detection, "
-            "A1-05 anti-cheat structural/ablation guards, A1-08 complete multi-pair Tier-D slip "
-            "attribution, A1-10 .cftl required-op enforcement on Tier-D-swapped primitives, and "
-            "A1-07 hardened reasoning/fence extraction). Historical replay holds the 3 tasks whose "
-            "mathematical definitions changed between v1.0 and v1.2 when --legacy-v1-0-hold-prompt-changed is set."
+            "Offline rescore of archived lmbench-v1.0 completions under hardened lmbench-v1.3 "
+            "(all v1.1/v1.2 hardening plus R1-05 register-zeroing ALU ablation fixing false negatives "
+            "when valid programs reuse destination registers, R1-08 identity select copy exemption, "
+            "R1-09 position-aware .cftl header word mapping, and R2-06/R2-10/R2-11 extractor hygiene). "
+            "Historical replay holds the 3 tasks whose mathematical definitions changed between v1.0 "
+            "and v1.2+ when --legacy-v1-0-hold-prompt-changed is set."
         ),
         "totals": {
             "n_rows": tot_rows,
@@ -317,9 +339,11 @@ def analyze_runs(
 ) -> tuple[dict[str, Any], dict[str, Any]] | tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Rescore all given runs in parallel and build mechanistic + friction reports."""
     loaded_runs: list[tuple[str, Path, list[dict[str, Any]]]] = []
+    run_formats: dict[str, str] = {}
     for label, path in run_specs:
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         loaded_runs.append((label, path, rows))
+        run_formats[label] = _detect_run_reasoning_format(path)
 
     rescored_by_label: dict[str, list[dict[str, Any]]] = {}
     fp256_arg = str(cft_fp256_dir) if cft_fp256_dir else None
@@ -327,15 +351,18 @@ def analyze_runs(
     if workers <= 1:
         _init_worker(fp256_arg)
         for label, _, rows in loaded_runs:
-            rescored_by_label[label] = _score_chunk((rows, hold_v1_0_prompt_changed))
+            rescored_by_label[label] = _score_chunk(
+                (rows, hold_v1_0_prompt_changed, run_formats[label])
+            )
     else:
         with ProcessPoolExecutor(
             max_workers=workers, initializer=_init_worker, initargs=(fp256_arg,)
         ) as ex:
             for label, _, rows in loaded_runs:
+                rf = run_formats[label]
                 chunk_size = max(16, (len(rows) + workers * 2 - 1) // (workers * 2))
                 chunks = [
-                    (rows[i : i + chunk_size], hold_v1_0_prompt_changed)
+                    (rows[i : i + chunk_size], hold_v1_0_prompt_changed, rf)
                     for i in range(0, len(rows), chunk_size)
                 ]
                 rescored_rows: list[dict[str, Any]] = []
@@ -353,7 +380,8 @@ def analyze_runs(
         total_rows += len(rrows)
         # Rows already carry authority-verified `bucket`; summarize_records honors it directly
         # and agrees 1-to-1 with `_bucket_matrix(rrows)` (enforced below, A2-01/A3-01).
-        summary = summarize_records(rrows, model_name=label)
+        rf = run_formats[label]
+        summary = summarize_records(rrows, model_name=label, reasoning_format=rf)
         bmat = _bucket_matrix(rrows)
         for t, tinfo in summary["tiers"].items():
             expected_nonzero = {b: c for b, c in bmat[t].items() if c > 0}
@@ -374,7 +402,7 @@ def analyze_runs(
             "tier_d_prior_decomposition": td_detail,
         }
         friction_models[label] = analyze_model_friction(
-            rrows, model_name=label, n_boot=bootstrap_n, seed=seed
+            rrows, model_name=label, n_boot=bootstrap_n, seed=seed, reasoning_format=rf
         )
 
     # Cross-model family-wide Holm-Bonferroni adjustment across all (model, tier-pair) tests (A3-05)

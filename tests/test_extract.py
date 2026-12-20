@@ -170,3 +170,71 @@ def test_a1_07_extract_hardened_edge_cases():
     r8 = extract_program("<think>finished thinking</think>\n", expected_lang="cftl", finish_reason="length")
     assert not r8.ok
     assert r8.failure_code == "truncated-output"
+
+
+def test_r2_extract_prefilled_empty_think_response_and_expect_reasoning():
+    """Permanent regression gate for R2-06, R2-10, R2-11, and R2-14 extractor hardening."""
+    # R2-06: xml-think-prefilled classifies unclosed prefilled thinking as truncated-thinking with full trace
+    prefilled_trunc = "Let me check step 1: compute sin(x) using fn_01..."
+    r_pre = extract_program(
+        prefilled_trunc,
+        expected_lang="cftl",
+        reasoning_format="xml-think-prefilled",
+        finish_reason="length",
+    )
+    assert not r_pre.ok
+    assert r_pre.failure_code == "truncated-thinking"
+    assert r_pre.detected_format == "xml-think-prefilled"
+    assert r_pre.had_reasoning is True
+    assert "compute sin(x)" in r_pre.extracted_reasoning
+
+    # Closed prefilled thinking still extracts cleanly
+    prefilled_ok = "thinking step 1</think>\n```cftl\nsystem ok\n```\n"
+    r_pre_ok = extract_program(
+        prefilled_ok,
+        expected_lang="cftl",
+        reasoning_format="xml-think-prefilled",
+        finish_reason="stop",
+    )
+    assert r_pre_ok.ok
+    assert r_pre_ok.detected_format == "xml-think-prefilled"
+    assert r_pre_ok.had_reasoning is True
+    assert r_pre_ok.source == "system ok\n"
+
+    # R2-10: empty <think>\n\n</think> echo must NOT set had_reasoning or non-empty trace
+    empty_think = "<think>\n\n</think>\n\n```cftl\nsystem clean\n```\n"
+    r_emp = extract_program(empty_think, expected_lang="cftl", reasoning_format="auto")
+    assert r_emp.ok
+    assert r_emp.had_reasoning is False
+    assert r_emp.detected_format == "plain"
+    assert r_emp.extracted_reasoning == ""
+
+    # Under reasoning_format="none", leading empty <think>\n\n</think> before bare code strips cleanly
+    empty_bare = "<think>\n\n</think>\n\nsystem clean_bare\n"
+    r_emp_none = extract_program(empty_bare, expected_lang="cftl", reasoning_format="none")
+    assert r_emp_none.ok
+    assert r_emp_none.had_reasoning is False
+    assert r_emp_none.source == "system clean_bare\n"
+
+    # R2-11: Granite-3.3 <response>...</response> around bare code unwraps cleanly
+    granite_bare = "<think>let me write it</think>\n<response>\nsystem g_ok\nformat fp64\n</response>\n"
+    r_gran = extract_program(granite_bare, expected_lang="cftl", reasoning_format="xml-think")
+    assert r_gran.ok
+    assert r_gran.had_reasoning is True
+    assert r_gran.source == "system g_ok\nformat fp64\n"
+
+    # R2-14: probe_reasoning_format(..., expect_reasoning=True) refuses plain output
+    p_plain = probe_reasoning_format("```cftl\nsystem s\n```", expected_lang="cftl", expect_reasoning=True)
+    assert p_plain.status == "needs_user_input"
+    assert p_plain.format_name == "plain"
+
+    # Prefilled truncation on probe passes when xml-think-prefilled + expect_reasoning=True
+    p_pre = probe_reasoning_format(
+        prefilled_trunc,
+        expected_lang="cftl",
+        reasoning_format="xml-think-prefilled",
+        finish_reason="length",
+        expect_reasoning=True,
+    )
+    assert p_pre.status == "ok"
+    assert p_pre.format_name == "xml-think-prefilled"

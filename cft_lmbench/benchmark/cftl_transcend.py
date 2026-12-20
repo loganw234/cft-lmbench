@@ -146,7 +146,7 @@ step map
         difficulty="L2",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with state x: next x = base2_exponential(-x / 2) + 1/4."
+            "with state x: next x = base2_exponential(-x / 2) + 1/4 using the dedicated base-2 exponential built-in."
         ),
         reference_canonical="""\
 system exp2_map
@@ -167,7 +167,7 @@ step map
         difficulty="L2",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with state x > 0: next x = base2_logarithm(x + 2) / 2 + 1."
+            "with state x > 0: next x = base2_logarithm(x + 2) / 2 + 1 using the dedicated base-2 logarithm built-in."
         ),
         reference_canonical="""\
 system log2_map
@@ -321,7 +321,8 @@ step map
         difficulty="L3",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with states (x, y) where y > 0: next x = base2_exponential(-x / 2) + y / 8, next y = base2_logarithm(y + 1 + x / 4) + 1."
+            "with states (x, y) where y > 0: using the dedicated base-2 exponential and base-2 logarithm built-ins, "
+            "next x = base2_exponential(-x / 2) + y / 8, next y = base2_logarithm(y + 1 + x / 4) + 1."
         ),
         reference_canonical="""\
 system base2_coupled
@@ -420,7 +421,8 @@ step map
         difficulty="L3",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with states (x, y) > 0: next x = integer_power(y / 2, 2) + 1/2, next y = integer_root(x + 2, 3)."
+            "with states (x, y) > 0: using the dedicated integer-power and integer-root built-ins, "
+            "next x = integer_power(y / 2, 2) + 1/2, next y = integer_root(x + 2, 3)."
         ),
         reference_canonical="""\
 system pown_rootn
@@ -568,6 +570,7 @@ step map
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
             "with states (x, y) > 0: "
+            "using the dedicated integer-power, integer-root, base-2 logarithm, and base-2 exponential built-ins, "
             "let u = integer_power(x / 2, 3) + 1, let v = integer_root(y + 1, 4); "
             "next x = base2_logarithm(u + v) + 1/2, next y = base2_exponential(-v / 2) + u / 4."
         ),

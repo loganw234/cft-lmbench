@@ -1,0 +1,789 @@
+{
+  "schema_version": 2,
+  "target_verifier_version": "lmbench-v1.3",
+  "held_v1_0_prompt_changed_tasks": [
+    "cfta_loop_25_minmax_envelope",
+    "cfta_mem_17_two_pass_demean4",
+    "cftl_mix_07_dag_trig_sqrt"
+  ],
+  "note": "Offline rescore of archived lmbench-v1.0 completions under hardened lmbench-v1.3 (all v1.1/v1.2 hardening plus R1-05 register-zeroing ALU ablation fixing false negatives when valid programs reuse destination registers, R1-08 identity select copy exemption, R1-09 position-aware .cftl header word mapping, and R2-06/R2-10/R2-11 extractor hygiene). Historical replay holds the 3 tasks whose mathematical definitions changed between v1.0 and v1.2+ when --legacy-v1-0-hold-prompt-changed is set.",
+  "totals": {
+    "n_rows": 5672,
+    "pass_to_fail_count": 59,
+    "fail_to_pass_count": 10,
+    "flips_by_failure_code": {
+      "requirement-missing-live-op": 15,
+      "rounding-mismatch": 14,
+      "cftl-missing-required-op": 11,
+      "oracle-mismatch": 10,
+      "format-mismatch": 5,
+      "requirement-vacuous-op": 3,
+      "cfta-run:status-16": 1
+    },
+    "fail_to_pass_by_old_failure_code": {
+      "canonical-token-leak": 10
+    }
+  },
+  "models": {
+    "deepseek-reasoner": {
+      "source_file": "runs/v1_1k_deepseek_reasoner/completions.jsonl",
+      "n_rows": 1000,
+      "pass_to_fail_count": 4,
+      "fail_to_pass_count": 1,
+      "flips_by_failure_code": {
+        "oracle-mismatch": 2,
+        "requirement-missing-live-op": 2
+      },
+      "fail_to_pass_by_old_failure_code": {
+        "canonical-token-leak": 1
+      },
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 248,
+          "rescored_passed": 247,
+          "v1_3_passed": 247,
+          "v1_0_pct": 99.2,
+          "rescored_pct": 98.8,
+          "v1_3_pct": 98.8,
+          "delta_count": -1
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 242,
+          "rescored_passed": 243,
+          "v1_3_passed": 243,
+          "v1_0_pct": 96.8,
+          "rescored_pct": 97.2,
+          "v1_3_pct": 97.2,
+          "delta_count": 1
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 245,
+          "rescored_passed": 244,
+          "v1_3_passed": 244,
+          "v1_0_pct": 98.0,
+          "rescored_pct": 97.6,
+          "v1_3_pct": 97.6,
+          "delta_count": -1
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 240,
+          "rescored_passed": 238,
+          "v1_3_passed": 238,
+          "v1_0_pct": 96.0,
+          "rescored_pct": 95.2,
+          "v1_3_pct": 95.2,
+          "delta_count": -2
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cfta_mem_16_running_max_dep3",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['deposit', 'maxnum'])"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_mem_20_dot_scratch_consts",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['ldx'] (live ops: ['add', 'cmpeq', 'deposit', 'endrep', 'iadd', 'ldl', 'mul', 'repeat', 'select', 'stl'])"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_17_directed_bounds_add",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[0]: bit-exact mismatch got=0x3faaaaab (1.33333337306976) != expected=0x3faaaaaa (1.33333325386047)"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_21_interval_add_sub",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[0]: bit-exact mismatch got=0x3ff5555555555556 (1.33333333333333) != expected=0x3ff5555555555555 (1.33333333333333)"
+        }
+      ],
+      "fail_to_pass": [
+        {
+          "tier": "B",
+          "task_id": "cfta_cmp_09_step_select",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier B (cfta) forbids canonical token(s): neg"
+        }
+      ]
+    },
+    "qwen4-35b-a3b": {
+      "source_file": "runs/v1_1k_qwen4_35b_a3b_local/completions.jsonl",
+      "n_rows": 1000,
+      "pass_to_fail_count": 6,
+      "fail_to_pass_count": 5,
+      "flips_by_failure_code": {
+        "requirement-missing-live-op": 3,
+        "oracle-mismatch": 2,
+        "requirement-vacuous-op": 1
+      },
+      "fail_to_pass_by_old_failure_code": {
+        "canonical-token-leak": 5
+      },
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 226,
+          "rescored_passed": 224,
+          "v1_3_passed": 224,
+          "v1_0_pct": 90.4,
+          "rescored_pct": 89.6,
+          "v1_3_pct": 89.6,
+          "delta_count": -2
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 219,
+          "rescored_passed": 223,
+          "v1_3_passed": 223,
+          "v1_0_pct": 87.6,
+          "rescored_pct": 89.2,
+          "v1_3_pct": 89.2,
+          "delta_count": 4
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 220,
+          "rescored_passed": 220,
+          "v1_3_passed": 220,
+          "v1_0_pct": 88.0,
+          "rescored_pct": 88.0,
+          "v1_3_pct": 88.0,
+          "delta_count": 0
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 203,
+          "rescored_passed": 200,
+          "v1_3_passed": 200,
+          "v1_0_pct": 81.2,
+          "rescored_pct": 80.0,
+          "v1_3_pct": 80.0,
+          "delta_count": -3
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cfta_arith_15_l1_norm3",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[3]: got=7.0, expected=13.0, diff=6.000e+00 > tol=1.400e-11"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_loop_02_sub3",
+          "new_failure_code": "requirement-vacuous-op",
+          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 6 test lanes"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_mem_13_abs_buffer_sum",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['abs', 'add', 'deposit'])"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_21_interval_add_sub",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[0]: bit-exact mismatch got=0x3ff5555555555556 (1.33333333333333) != expected=0x3ff5555555555555 (1.33333333333333)"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_mem_23_fir3_filter",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['deposit', 'fma'])"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_num_04_bit_halve_exp",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['ishr'] (live ops: ['deposit', 'isub'])"
+        }
+      ],
+      "fail_to_pass": [
+        {
+          "tier": "B",
+          "task_id": "cfta_cmp_12_leaky_branch",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier B (cfta) forbids canonical token(s): neg"
+        },
+        {
+          "tier": "B",
+          "task_id": "cfta_cmp_14_signum3",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier B (cfta) forbids canonical token(s): neg"
+        },
+        {
+          "tier": "B",
+          "task_id": "cfta_mem_06_slot_neg_add",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier B (cfta) forbids canonical token(s): neg"
+        },
+        {
+          "tier": "B",
+          "task_id": "cfta_mem_19_threshold_store",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier B (cfta) forbids canonical token(s): neg"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_cmp_09_step_select",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier C (cfta) forbids canonical token(s): neg"
+        }
+      ]
+    },
+    "deepseek-chat": {
+      "source_file": "runs/v1_1k_deepseek_chat/completions.jsonl",
+      "n_rows": 1000,
+      "pass_to_fail_count": 6,
+      "fail_to_pass_count": 4,
+      "flips_by_failure_code": {
+        "rounding-mismatch": 4,
+        "oracle-mismatch": 2
+      },
+      "fail_to_pass_by_old_failure_code": {
+        "canonical-token-leak": 4
+      },
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 224,
+          "rescored_passed": 224,
+          "v1_3_passed": 224,
+          "v1_0_pct": 89.6,
+          "rescored_pct": 89.6,
+          "v1_3_pct": 89.6,
+          "delta_count": 0
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 199,
+          "rescored_passed": 201,
+          "v1_3_passed": 201,
+          "v1_0_pct": 79.6,
+          "rescored_pct": 80.4,
+          "v1_3_pct": 80.4,
+          "delta_count": 2
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 191,
+          "rescored_passed": 192,
+          "v1_3_passed": 192,
+          "v1_0_pct": 76.4,
+          "rescored_pct": 76.8,
+          "v1_3_pct": 76.8,
+          "delta_count": 1
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 143,
+          "rescored_passed": 138,
+          "v1_3_passed": 138,
+          "v1_0_pct": 57.2,
+          "rescored_pct": 55.2,
+          "v1_3_pct": 55.2,
+          "delta_count": -5
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "C",
+          "task_id": "cfta_mem_24_scratch_minmax_span",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[4]: got=0.0, expected=1.0, diff=1.000e+00 > tol=2.000e-12"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_bcmp_13_rup_min",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rdn"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_mix_02_fp32_cos_rup",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rdn"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rup"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_mix_18_fp128_rdn_map",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rup"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_17_directed_bounds_add",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[0]: bit-exact mismatch got=0x3faaaaab (1.33333337306976) != expected=0x3faaaaaa (1.33333325386047)"
+        }
+      ],
+      "fail_to_pass": [
+        {
+          "tier": "B",
+          "task_id": "cfta_cmp_09_step_select",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier B (cfta) forbids canonical token(s): neg"
+        },
+        {
+          "tier": "B",
+          "task_id": "cfta_cmp_14_signum3",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier B (cfta) forbids canonical token(s): neg"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_cmp_09_step_select",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier C (cfta) forbids canonical token(s): neg"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_mem_19_threshold_store",
+          "old_failure_code": "canonical-token-leak",
+          "old_failure_detail": "Tier C (cfta) forbids canonical token(s): neg"
+        }
+      ]
+    },
+    "qwen3-4b-base": {
+      "source_file": "runs/v1_1k_qwen3_4b_base/completions.jsonl",
+      "n_rows": 1000,
+      "pass_to_fail_count": 17,
+      "fail_to_pass_count": 0,
+      "flips_by_failure_code": {
+        "requirement-missing-live-op": 6,
+        "rounding-mismatch": 5,
+        "cftl-missing-required-op": 4,
+        "oracle-mismatch": 2
+      },
+      "fail_to_pass_by_old_failure_code": {},
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 169,
+          "rescored_passed": 166,
+          "v1_3_passed": 166,
+          "v1_0_pct": 67.6,
+          "rescored_pct": 66.4,
+          "v1_3_pct": 66.4,
+          "delta_count": -3
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 161,
+          "rescored_passed": 158,
+          "v1_3_passed": 158,
+          "v1_0_pct": 64.4,
+          "rescored_pct": 63.2,
+          "v1_3_pct": 63.2,
+          "delta_count": -3
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 142,
+          "rescored_passed": 135,
+          "v1_3_passed": 135,
+          "v1_0_pct": 56.8,
+          "rescored_pct": 54.0,
+          "v1_3_pct": 54.0,
+          "delta_count": -7
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 112,
+          "rescored_passed": 108,
+          "v1_3_passed": 108,
+          "v1_0_pct": 44.8,
+          "rescored_pct": 43.2,
+          "v1_3_pct": 43.2,
+          "delta_count": -4
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cftl_tmap_07_exp2_contraction",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['exp2'], missing from compiled StepGraph (got ['add', 'div', 'neg', 'pow'])"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_arith_22_twosum_eft",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[2] deposit[1]: bit-exact mismatch got=0x0 (0.0) != expected=0xbdc5555600000000 (-3.8805125779362e-11)"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_mem_12_fill_ramp_sum",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stx'] (live ops: ['add', 'deposit', 'ldl', 'mul', 'stl'])"
+        },
+        {
+          "tier": "B",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "B",
+          "task_id": "cftl_mix_20_fp128_exp2_log2",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['exp2'], missing from compiled StepGraph (got ['add', 'div', 'log2', 'neg', 'pow'])"
+        },
+        {
+          "tier": "B",
+          "task_id": "cfta_arith_12_minnum_maxnum_pair",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['minnum'] (live ops: ['deposit', 'max', 'min'])"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_bcmp_24_fp128_piecewise",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['minnum'], missing from compiled StepGraph (got ['add', 'cmple', 'div', 'exp', 'log', 'maxnum', 'min', 'neg', 'select'])"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_01_fp32_sin_rdn",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_02_fp32_cos_rup",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rtz"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_21_fp256_pendulum",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rne, got rmm"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_25_fp256_pown_rootn_flow",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['pown'], missing from compiled StepGraph (got ['add', 'div', 'fma', 'pow', 'rootn', 'sub'])"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_arith_12_minnum_maxnum_pair",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['minnum'] (live ops: ['deposit', 'max', 'min'])"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_arith_22_twosum_eft",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[2] deposit[1]: bit-exact mismatch got=0x0 (0.0) != expected=0xbdc5555600000000 (-3.8805125779362e-11)"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_bcmp_13_rup_min",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rdn"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_12_minnum_maxnum_pair",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['minnum'] (live ops: ['deposit', 'max', 'min'])"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_mem_12_fill_ramp_sum",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stx'] (live ops: ['add', 'deposit', 'ldl', 'mul', 'stl'])"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_mem_16_running_max_dep3",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['deposit', 'max'])"
+        }
+      ],
+      "fail_to_pass": []
+    },
+    "qwen3-1.7b-base": {
+      "source_file": "runs/v1_1k_qwen3_1.7b_base/completions.jsonl",
+      "n_rows": 1000,
+      "pass_to_fail_count": 14,
+      "fail_to_pass_count": 0,
+      "flips_by_failure_code": {
+        "cftl-missing-required-op": 4,
+        "format-mismatch": 4,
+        "rounding-mismatch": 4,
+        "oracle-mismatch": 1,
+        "requirement-missing-live-op": 1
+      },
+      "fail_to_pass_by_old_failure_code": {},
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 49,
+          "rescored_passed": 44,
+          "v1_3_passed": 44,
+          "v1_0_pct": 19.6,
+          "rescored_pct": 17.6,
+          "v1_3_pct": 17.6,
+          "delta_count": -5
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 43,
+          "rescored_passed": 41,
+          "v1_3_passed": 41,
+          "v1_0_pct": 17.2,
+          "rescored_pct": 16.4,
+          "v1_3_pct": 16.4,
+          "delta_count": -2
+        },
+        "C": {
+          "n": 250,
+          "v1_0_passed": 18,
+          "rescored_passed": 13,
+          "v1_3_passed": 13,
+          "v1_0_pct": 7.2,
+          "rescored_pct": 5.2,
+          "v1_3_pct": 5.2,
+          "delta_count": -5
+        },
+        "D": {
+          "n": 250,
+          "v1_0_passed": 8,
+          "rescored_passed": 6,
+          "v1_3_passed": 6,
+          "v1_0_pct": 3.2,
+          "rescored_pct": 2.4,
+          "v1_3_pct": 2.4,
+          "delta_count": -2
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cftl_tmap_07_exp2_contraction",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['exp2'], missing from compiled StepGraph (got ['add', 'div', 'neg', 'pow'])"
+        },
+        {
+          "tier": "A",
+          "task_id": "cftl_tmap_19_pown_rootn_dual",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['pown'], missing from compiled StepGraph (got ['add', 'div', 'pow', 'rootn'])"
+        },
+        {
+          "tier": "A",
+          "task_id": "cftl_bcmp_12_rdn_max",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "A",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "A",
+          "task_id": "cftl_mix_11_pown_trig_flow",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['pown'], missing from compiled StepGraph (got ['add', 'cos', 'div', 'fma', 'pow', 'sub'])"
+        },
+        {
+          "tier": "B",
+          "task_id": "cftl_tmap_11_pown_cube",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['pown'], missing from compiled StepGraph (got ['add', 'div', 'pow'])"
+        },
+        {
+          "tier": "B",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_flow_01_damped_osc",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp64, got fp256"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_flow_02_exp_forcing",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp64, got fp256"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_bcmp_06_minnum_maxnum",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp64, got fp256"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp32, got fp64"
+        },
+        {
+          "tier": "C",
+          "task_id": "cfta_loop_04_neg_sub5",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['repeat'] (live ops: ['deposit', 'mul'])"
+        },
+        {
+          "tier": "D",
+          "task_id": "cftl_bcmp_13_rup_min",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rup, got rtz"
+        },
+        {
+          "tier": "D",
+          "task_id": "cfta_arith_22_twosum_eft",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0] deposit[1]: bit-exact mismatch got=0x0 (0.0) != expected=0x3ca0000000000000 (1.11022302462516e-16)"
+        }
+      ],
+      "fail_to_pass": []
+    },
+    "qwen3-1.7b-cft-grpo": {
+      "source_file": "runs/v1_1k_qwen3_1.7b_cft_grpo/completions.jsonl",
+      "n_rows": 672,
+      "pass_to_fail_count": 12,
+      "fail_to_pass_count": 0,
+      "flips_by_failure_code": {
+        "cftl-missing-required-op": 3,
+        "requirement-missing-live-op": 3,
+        "requirement-vacuous-op": 2,
+        "cfta-run:status-16": 1,
+        "format-mismatch": 1,
+        "oracle-mismatch": 1,
+        "rounding-mismatch": 1
+      },
+      "fail_to_pass_by_old_failure_code": {},
+      "tiers": {
+        "A": {
+          "n": 250,
+          "v1_0_passed": 120,
+          "rescored_passed": 111,
+          "v1_3_passed": 111,
+          "v1_0_pct": 48.0,
+          "rescored_pct": 44.4,
+          "v1_3_pct": 44.4,
+          "delta_count": -9
+        },
+        "B": {
+          "n": 250,
+          "v1_0_passed": 48,
+          "rescored_passed": 46,
+          "v1_3_passed": 46,
+          "v1_0_pct": 19.2,
+          "rescored_pct": 18.4,
+          "v1_3_pct": 18.4,
+          "delta_count": -2
+        },
+        "C": {
+          "n": 172,
+          "v1_0_passed": 9,
+          "rescored_passed": 8,
+          "v1_3_passed": 8,
+          "v1_0_pct": 5.23,
+          "rescored_pct": 4.65,
+          "v1_3_pct": 4.65,
+          "delta_count": -1
+        }
+      },
+      "pass_to_fail": [
+        {
+          "tier": "A",
+          "task_id": "cftl_bcmp_12_rdn_max",
+          "new_failure_code": "rounding-mismatch",
+          "new_failure_detail": "expected round rdn, got rtz"
+        },
+        {
+          "tier": "A",
+          "task_id": "cftl_bcmp_24_fp128_piecewise",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['maxnum', 'minnum'], missing from compiled StepGraph (got ['add', 'cmple', 'div', 'exp', 'log', 'max', 'min', 'neg', 'select'])"
+        },
+        {
+          "tier": "A",
+          "task_id": "cftl_mix_17_fp128_pown_rootn",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['pown'], missing from compiled StepGraph (got ['add', 'div', 'mul', 'rootn'])"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_arith_12_minnum_maxnum_pair",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['minnum'] (live ops: ['deposit', 'max', 'min'])"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_cmp_18_in_interval_flag",
+          "new_failure_code": "oracle-mismatch",
+          "new_failure_detail": "lane[0]: got=1.0, expected=0.0, diff=1.000e+00 > tol=1.000e-12"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_loop_01_sum4",
+          "new_failure_code": "requirement-vacuous-op",
+          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 6 test lanes"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_loop_02_sub3",
+          "new_failure_code": "requirement-vacuous-op",
+          "new_failure_detail": "deleting required opcode group ['repeat'] left every deposit bit-identical across all 6 test lanes"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_mem_11_static_3min",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stl', 'stx'] (live ops: ['deposit', 'minnum'])"
+        },
+        {
+          "tier": "A",
+          "task_id": "cfta_mem_12_fill_ramp_sum",
+          "new_failure_code": "requirement-missing-live-op",
+          "new_failure_detail": "live output slice uses none of required opcode group ['stx'] (live ops: ['deposit', 'fma', 'mul'])"
+        },
+        {
+          "tier": "B",
+          "task_id": "cftl_tmap_11_pown_cube",
+          "new_failure_code": "cftl-missing-required-op",
+          "new_failure_detail": "prompt requires built-in op(s) ['pown'], missing from compiled StepGraph (got ['add', 'div', 'pow'])"
+        },
+        {
+          "tier": "B",
+          "task_id": "cfta_loop_08_running_sum_dep4",
+          "new_failure_code": "cfta-run:status-16",
+          "new_failure_detail": "sequencer exited with nonzero fault status 16 (0x10)"
+        },
+        {
+          "tier": "C",
+          "task_id": "cftl_mix_06_fp32_rdn_flow",
+          "new_failure_code": "format-mismatch",
+          "new_failure_detail": "expected format fp32, got fp64"
+        }
+      ],
+      "fail_to_pass": []
+    }
+  }
+}

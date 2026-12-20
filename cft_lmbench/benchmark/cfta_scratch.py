@@ -130,7 +130,8 @@ halt
         difficulty="L2",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that stores r1 into indexed scratch slots 0..3, "
-            "initializes acc = r0, reads slots 0..3 back while subtracting each from acc, and deposits acc (= r0 - 4*r1)."
+            "initializes acc = r0, reads slots 0..3 back via indexed scratch loads while subtracting each from acc, "
+            "and deposits acc (= r0 - 4*r1)."
         ),
         reference_canonical="""\
 .format   fp64
@@ -240,7 +241,7 @@ halt
         difficulty="L2",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that writes the sequence (r0, r0+r1, r0+2*r1, r0+3*r1) "
-            "into indexed scratch slots 0..3, then reads them back and sums them into 1 deposited result (= 4*r0 + 6*r1)."
+            "into indexed scratch slots 0..3, then reads them back via indexed scratch loads and sums them into 1 deposited result (= 4*r0 + 6*r1)."
         ),
         reference_canonical="""\
 .format   fp64
@@ -353,8 +354,8 @@ halt
         family="cfta-scratch-memory",
         difficulty="L3",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program that stores (r0, r1, r2) into slots 0..2, "
-            "then computes and deposits the running maximum at each index 0, 1, 2 (3 deposits)."
+            "Write a 64-bit IEEE 754 CFTA program that stores (r0, r1, r2) into scratch slots 0..2, "
+            "then loads slots 0..2 back from scratch to compute and deposit the running maximum at each index 0, 1, 2 (3 deposits)."
         ),
         reference_canonical="""\
 .format   fp64
@@ -605,7 +606,7 @@ halt
         difficulty="L4",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program that stores the 5-sample signal [0, r0, r1, r2, 0] in scratch slots 0..4, "
-            "applies the 3-tap filter y[k] = 0.25*(s[k] + s[k+2]) + 0.5*s[k+1] for k = 0, 1, 2, "
+            "loads those samples back from scratch to apply the 3-tap filter y[k] = 0.25*(s[k] + s[k+2]) + 0.5*s[k+1] for k = 0, 1, 2, "
             "and deposits y[0], y[1], y[2] (3 deposits)."
         ),
         reference_canonical="""\

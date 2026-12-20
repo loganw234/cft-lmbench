@@ -153,7 +153,7 @@ def run_local_eval(
     limit_per_tier: int | None = None,
     samples_per_task: int = 1,
     load_in_4bit: bool = False,
-    max_seq_length: int = 10240,
+    max_seq_length: int = 12288,
     max_new_tokens: int = 8192,
     batch_size: int = 1,
     vram_fraction: float = 0.78,
@@ -256,7 +256,7 @@ def run_local_eval(
         gen_eos_arg: int | list[int] | None = (
             sorted(eos_ids)[0] if len(eos_ids) == 1 else (sorted(eos_ids) if eos_ids else None)
         )
-        eos_strs = [t for t in (tokenizer.eos_token, tokenizer.pad_token, "<|im_end|>", "<|endoftext|>") if t]
+        eos_strs = [t for t in (tokenizer.eos_token, tokenizer.pad_token, "<|im_end|>", "<|endoftext|>", "<|end|>") if t]
         alloc_mib = int(torch.cuda.memory_allocated(0) // (1024 * 1024))
         print(
             f"   loaded in {time.time() - t_load0:.1f}s | {vram_check} | weights_vram={alloc_mib} MiB",
@@ -291,7 +291,9 @@ def run_local_eval(
                     )
                 prompt_texts.append(ptxt)
 
-            inputs = tokenizer(prompt_texts, return_tensors="pt", padding=True).to(model.device)
+            inputs = tokenizer(
+                prompt_texts, return_tensors="pt", padding=True, add_special_tokens=False
+            ).to(model.device)
             padded_in_len = int(inputs["input_ids"].shape[1])
             actual_in_lens = [int(mask.sum().item()) for mask in inputs["attention_mask"]]
 
@@ -392,6 +394,10 @@ def run_local_eval(
     extra_keys = sorted(k for k in existing if k not in seen_ordered)
     ordered_recs = [existing[k] for k in ordered_keys if k in existing] + [existing[k] for k in extra_keys]
     manifest_sha = hashlib.sha256(MANIFEST_PATH.read_bytes()).hexdigest() if MANIFEST_PATH.is_file() else None
+    resolved_fmt_label = (
+        resolved_fmt.name if isinstance(resolved_fmt, ReasoningFormat) else str(resolved_fmt)
+    )
+    tiers_present = [t for t in ALL_TIER_IDS if any(str(r.get("tier")) == t for r in ordered_recs)]
     run_meta = {
         "suite_version": SUITE_VERSION,
         "manifest_sha256": manifest_sha,
@@ -399,7 +405,7 @@ def run_local_eval(
         "authority_python_tree": CFT_FP256_PYTHON_TREE,
         "prompt_version": PROMPT_VERSION,
         "prompt_bundle_sha256": prompt_bundle_sha256(),
-        "prompt_sha256_by_tier": prompt_sha256_by_tier(),
+        "prompt_sha256_by_tier": prompt_sha256_by_tier(bijection_seed=bijection_seed),
         "bijection_seed": bijection_seed,
         "model_name": model_name,
         "adapter": adapter,
@@ -413,13 +419,21 @@ def run_local_eval(
         "top_k": top_k,
         "seed": seed,
         "enable_thinking": enable_thinking,
-        "tiers": list(tiers),
+        "reasoning_format": resolved_fmt_label,
+        "tiers": tiers_present,
+        "tiers_requested": list(tiers),
         "difficulties": list(difficulties) if difficulties else list(DIFFICULTIES),
         "limit_per_tier": limit_per_tier,
         "samples_per_task": samples_per_task,
         "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    summary = summarize_records(ordered_recs, model_name=model_label, run_meta=run_meta, auth=auth)
+    summary = summarize_records(
+        ordered_recs,
+        model_name=model_label,
+        run_meta=run_meta,
+        auth=auth,
+        reasoning_format=resolved_fmt,
+    )
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
     (out_dir / "report.md").write_text(format_markdown_report(summary), encoding="utf-8", newline="\n")
     return summary
@@ -438,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit-per-tier", type=int, default=None)
     ap.add_argument("--samples", type=int, default=1)
     ap.add_argument("--load-in-4bit", action="store_true")
-    ap.add_argument("--max-seq-length", type=int, default=10240)
+    ap.add_argument("--max-seq-length", type=int, default=12288)
     ap.add_argument("--max-new-tokens", type=int, default=8192)
     ap.add_argument("--batch-size", type=int, default=1)
     ap.add_argument("--vram-fraction", type=float, default=0.78)

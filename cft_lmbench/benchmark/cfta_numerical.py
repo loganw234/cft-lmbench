@@ -71,7 +71,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         family="cfta-bits-seeds-numerical",
         difficulty="L1",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program for positive normal r0 that shifts 0x1000000000000000 right by 8 bits "
+            "Write a 64-bit IEEE 754 CFTA program for positive normal r0 that shifts 0x1000000000000000 right by 8 bits (0x8) "
             "(yielding 0x0010000000000000), subtracts it via raw integer subtraction from r0 (halving r0), and deposits 1 result."
         ),
         reference_canonical=".format fp64\n.deposits 1\n.const HI = 0x1000000000000000\n.const SH8 = 0x8\nishr r3, HI, SH8\nisub r4, r0, r3\ndeposit r4\nhalt\n",
@@ -97,7 +97,7 @@ def build_tasks() -> list[CftaTaskSpec]:
         family="cfta-bits-seeds-numerical",
         difficulty="L1",
         prompt=(
-            "Write a 64-bit IEEE 754 CFTA program for positive normal r0 that shifts 0x2000000000000000 right by 8 bits "
+            "Write a 64-bit IEEE 754 CFTA program for positive normal r0 that shifts 0x2000000000000000 right by 8 bits (0x8) "
             "(yielding 2 exponent units), subtracts it via raw integer subtraction from r0 (dividing r0 by 4), and deposits 1 result."
         ),
         reference_canonical=".format fp64\n.deposits 1\n.const HI = 0x2000000000000000\n.const SH8 = 0x8\nishr r3, HI, SH8\nisub r4, r0, r3\ndeposit r4\nhalt\n",
@@ -499,7 +499,7 @@ halt
         difficulty="L3",
         prompt=(
             "Write a 64-bit IEEE 754 CFTA program for positive normal (r0, r1) that doubles r0 via raw integer exponent addition "
-            "(logical left shift 0x1 by 52 then raw integer addition), halves r1 via raw integer exponent subtraction (logical right shift 0x1000000000000000 by 8 then raw integer subtraction), "
+            "(logical left shift 0x1 by 52 bits (0x34) then raw integer addition), halves r1 via raw integer exponent subtraction (logical right shift 0x1000000000000000 by 8 bits (0x8) then raw integer subtraction), "
             "and deposits (2 * r0) - (0.5 * r1)."
         ),
         reference_canonical="""\

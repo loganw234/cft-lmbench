@@ -143,7 +143,7 @@ def test_cross_json_parity_canonical_keys_and_zero_host_leaks():
     """Committed JSONs must agree 1-to-1 on model keys/counts and contain zero host paths or private IPs."""
     mech = _read_json("docs/mechanistic_diagnostics.json")
     fric = _read_json("docs/reasoning_friction.json")
-    delta = _read_json("docs/v1_0_vs_v1_2_rescore_delta.json")
+    delta = _read_json("docs/v1_0_vs_v1_3_rescore_delta.json")
 
     assert list(mech["models"].keys()) == list(fric["models"].keys()) == list(delta["models"].keys())
     # No legacy mismatched keys
@@ -151,11 +151,11 @@ def test_cross_json_parity_canonical_keys_and_zero_host_leaks():
         assert not key.endswith("-local"), f"non-canonical model key {key!r}"
         assert "(partial" not in key, f"annotated key {key!r} should be plain canonical model id"
 
-    # 0-mismatch pass counts between mechanistic_diagnostics.json and v1_0_vs_v1_2_rescore_delta.json
+    # 0-mismatch pass counts between mechanistic_diagnostics.json and v1_0_vs_v1_3_rescore_delta.json
     for model, mdata in mech["models"].items():
         d_tiers = delta["models"][model]["tiers"]
         for tier, tinfo in mdata["tiers"].items():
-            assert tinfo["overall"]["passed"] == d_tiers[tier]["v1_2_passed"], (
+            assert tinfo["overall"]["passed"] == d_tiers[tier]["rescored_passed"], (
                 f"pass count mismatch on {model} Tier {tier}"
             )
         # All exact/Holm p-values strictly positive (> 0.0)
@@ -178,7 +178,7 @@ def test_readme_tables_match_json_artifacts_and_no_misplaced_slip_ratios():
     readme = _read("README.md")
     mech = _read_json("docs/mechanistic_diagnostics.json")
     fric = _read_json("docs/reasoning_friction.json")
-    delta = _read_json("docs/v1_0_vs_v1_2_rescore_delta.json")
+    delta = _read_json("docs/v1_0_vs_v1_3_rescore_delta.json")
 
     # 1. Verify v1.0 archived baseline table rows against results/v1_1k_*/summary.json
     for sfile in sorted((REPO_ROOT / "results").glob("v1_1k_*/summary.json")):
@@ -222,7 +222,7 @@ def test_readme_tables_match_json_artifacts_and_no_misplaced_slip_ratios():
             da_ratio = fric["models"][model]["paired_compute_tax"]["D_over_A"]["mean_ratio"]
             assert f"{da_ratio:.2f}×" in cols[6], f"{model} D/A ratio {da_ratio:.2f}× missing in README"
 
-    # 3. Verify rescore delta totals in README match docs/v1_0_vs_v1_2_rescore_delta.json
+    # 3. Verify rescore delta totals in README match docs/v1_0_vs_v1_3_rescore_delta.json
     tot = delta["totals"]
     assert f"{tot['pass_to_fail_count']} `pass → fail`" in readme
     assert f"{tot['fail_to_pass_count']} `fail → pass`" in readme

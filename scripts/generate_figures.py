@@ -75,6 +75,9 @@ def load_summaries(results_dir: Path) -> list[dict]:
         return summaries
     for p in sorted(results_dir.glob("*/summary.json")):
         data = json.loads(p.read_text(encoding="utf-8"))
+        # Skip single-tier control directories (e.g. v1_2_aplus_*, v1_3_aplus_*) that do not span A..D.
+        if not set(TIERS).issubset(set(data.get("tiers", {}).keys())):
+            continue
         data["_run_dir"] = p.parent.name
         summaries.append(data)
     # Sort by Tier A pass rate descending so legends read cleanly top-to-bottom.

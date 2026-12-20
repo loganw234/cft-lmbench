@@ -40,7 +40,18 @@ def test_tier_d_examples_are_translated():
 
     cfta_d = cfta_spec_for_tier("D")
     assert "sub     acc, acc, tmp" in cfta_d
-    assert "add       idx, idx, idx" in cfta_d
+    assert "ixor      idx, idx, idx" in cfta_d
+
+
+def test_r1_10_prompt_sha256_by_tier_reflects_bijection_seed():
+    """R1-10: prompt_sha256_by_tier(bijection_seed=...) must hash seeded B/C prompts."""
+    base = prompt_sha256_by_tier()
+    seeded = prompt_sha256_by_tier(bijection_seed=101)
+    assert base["A"] == seeded["A"]
+    assert base["A+"] == seeded["A+"]
+    assert base["D"] == seeded["D"]
+    assert base["B"] != seeded["B"]
+    assert base["C"] != seeded["C"]
 
 
 def test_prompt_bundle_hash_is_stable():

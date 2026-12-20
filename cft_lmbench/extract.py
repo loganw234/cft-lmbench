@@ -25,6 +25,7 @@ class ReasoningFormat:
     open_tag: str
     close_tag: str
     allow_implicit_open: bool = True
+    prefilled_open: bool = False
     description: str = ""
 
 
@@ -80,9 +81,27 @@ REASONING_FORMATS: tuple[ReasoningFormat, ...] = (
     ),
 )
 
+# Explicit-only formats (never auto-detected because an unclosed prefilled prompt
+# cannot be distinguished from plain non-thinking text without knowing the template).
+EXPLICIT_REASONING_FORMATS: tuple[ReasoningFormat, ...] = (
+    ReasoningFormat(
+        name="xml-think-prefilled",
+        open_tag="<think>",
+        close_tag="</think>",
+        allow_implicit_open=True,
+        prefilled_open=True,
+        description="Prompt-prefilled `<think>` (Olmo-3-Think, DeepSeek-R1-Distill)",
+    ),
+)
+
 REASONING_FORMATS_BY_NAME: dict[str, ReasoningFormat] = {
-    fmt.name: fmt for fmt in REASONING_FORMATS
+    fmt.name: fmt for fmt in (*REASONING_FORMATS, *EXPLICIT_REASONING_FORMATS)
 }
+
+_EMPTY_THINK_PREFIX_RE = re.compile(r"^\s*<think>\s*</think>\s*", re.IGNORECASE)
+_RESPONSE_WRAP_RE = re.compile(r"^\s*<response>\s*(.*?)\s*</response>\s*$", re.DOTALL | re.IGNORECASE)
+_RESPONSE_OPEN_RE = re.compile(r"^\s*<response>\s*", re.IGNORECASE)
+_RESPONSE_CLOSE_RE = re.compile(r"\s*</response>\s*$", re.IGNORECASE)
 
 _FENCE_RE = re.compile(
     r"(?m)^[ \t]*```[ \t]*([a-zA-Z0-9_+-]*)[^\n]*\r?\n(.*?)^[ \t]*```[ \t]*(?:\r?\n|\Z)",
@@ -210,13 +229,15 @@ def _strip_format(
             if depth > 0:
                 depth -= 1
                 if depth == 0:
-                    trace_parts.append(text[block_start : m.start()])
+                    seg = text[block_start : m.start()]
+                    if seg.strip():
+                        trace_parts.append(seg)
                     pos = m.end()
                     block_start = -1
             elif fmt.allow_implicit_open:
                 # Implicit-open close tag: everything prior to this close tag was reasoning!
                 prior = "".join(out_parts) + text[pos : m.start()]
-                if prior:
+                if prior.strip():
                     trace_parts.append(prior)
                 out_parts = []
                 pos = m.end()
@@ -226,13 +247,15 @@ def _strip_format(
                 continue
 
     if depth > 0:
-        trace_parts.append(text[block_start:])
+        tail = text[block_start:]
+        if tail.strip():
+            trace_parts.append(tail)
         return (
             "",
             True,
             True,
             f"unclosed {op!r} block (missing closing {cl!r})",
-            "\n".join(p for p in trace_parts if p),
+            "\n".join(p for p in trace_parts if p.strip()),
         )
 
     if not matched:
@@ -242,7 +265,7 @@ def _strip_format(
     cleaned = "".join(out_parts)
     if fmt.name == "harmony":
         cleaned = cleaned.replace("<|end|>", "").replace("<|return|>", "")
-    return cleaned, True, False, None, "\n".join(p for p in trace_parts if p)
+    return cleaned, True, False, None, "\n".join(p for p in trace_parts if p.strip())
 
 
 def extract_program(
@@ -300,7 +323,7 @@ def extract_program(
     if isinstance(spec, ReasoningFormat):
         known_tags.update((spec.open_tag, spec.close_tag))
         cleaned, matched, unclosed, detail, chunk = _strip_format(cleaned, spec)
-        if chunk:
+        if chunk.strip():
             trace_chunks.append(chunk)
         if unclosed:
             return ExtractionResult(
@@ -312,7 +335,21 @@ def extract_program(
                 had_reasoning=True,
                 extracted_reasoning="\n".join(trace_chunks),
             )
-        if matched:
+        if not matched and spec.prefilled_open:
+            # Prompt prefilled open_tag (e.g. Olmo-3-Think, DeepSeek-R1-Distill),
+            # yet completion emitted no closing tag -> unclosed thinking trace (R2-06).
+            if cleaned.strip():
+                trace_chunks.append(cleaned)
+            return ExtractionResult(
+                ok=False,
+                source="",
+                failure_code="truncated-thinking",
+                failure_detail=f"prefilled {spec.open_tag!r} block was never closed (missing closing {spec.close_tag!r})",
+                detected_format=spec.name,
+                had_reasoning=True,
+                extracted_reasoning="\n".join(trace_chunks),
+            )
+        if matched and chunk.strip():
             detected_fmt = spec.name
             had_reasoning = True
     elif spec == "auto":
@@ -324,7 +361,7 @@ def extract_program(
             changed = False
             for fmt in REASONING_FORMATS:
                 nxt, matched, unclosed, detail, chunk = _strip_format(cleaned, fmt)
-                if chunk:
+                if chunk.strip():
                     trace_chunks.append(chunk)
                 if unclosed:
                     return ExtractionResult(
@@ -338,9 +375,10 @@ def extract_program(
                     )
                 if matched:
                     cleaned = nxt
-                    if detected_fmt is None or detected_fmt == "structured-api":
-                        detected_fmt = fmt.name
-                    had_reasoning = True
+                    if chunk.strip():
+                        if detected_fmt is None or detected_fmt == "structured-api":
+                            detected_fmt = fmt.name
+                        had_reasoning = True
                     changed = True
 
         # Check for any remaining unrecognized or unmatched reasoning wrappers.
@@ -359,6 +397,19 @@ def extract_program(
                 unknown_tags=unknown,
                 extracted_reasoning="\n".join(trace_chunks),
             )
+    elif spec == "none":
+        # Strip leading empty `<think>\n\n</think>` echo (Qwen3/SmolLM3 non-think mode, R2-10)
+        # without marking reasoning present.
+        cleaned = _EMPTY_THINK_PREFIX_RE.sub("", cleaned, count=1)
+
+    # Unwrap optional `<response>...</response>` envelope (e.g. IBM Granite-3.3 thinking mode, R2-11).
+    if spec != "none":
+        m_resp = _RESPONSE_WRAP_RE.match(cleaned)
+        if m_resp:
+            cleaned = m_resp.group(1)
+        elif _RESPONSE_OPEN_RE.match(cleaned):
+            cleaned = _RESPONSE_OPEN_RE.sub("", cleaned, count=1)
+            cleaned = _RESPONSE_CLOSE_RE.sub("", cleaned, count=1)
 
     full_trace = "\n".join(trace_chunks)
 
@@ -440,20 +491,22 @@ def probe_reasoning_format(
     content: str,
     *,
     expected_lang: str = "cftl",
+    reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
     reasoning_text: str | None = None,
     finish_reason: str | None = None,
+    expect_reasoning: bool = False,
 ) -> FormatProbeResult:
     """Run a 1-sample preflight check to identify a model's reasoning format.
 
     Returns `status="ok"` when a known format (or plain non-thinking output with
-    a fenced code block) is cleanly identified, and `status="needs_user_input"`
-    when an unrecognized reasoning tag or ambiguous truncation is seen so the
-    runner can stop and ask the user for the model's exact tag pair.
+    a fenced code block when `expect_reasoning=False`) is cleanly identified, and
+    `status="needs_user_input"` when an unrecognized reasoning tag, missing expected
+    reasoning trace (`expect_reasoning=True`), or ambiguous truncation is seen.
     """
     ext = extract_program(
         content,
         expected_lang=expected_lang,
-        reasoning_format="auto",
+        reasoning_format=reasoning_format,
         reasoning_text=reasoning_text,
         finish_reason=finish_reason,
     )
@@ -465,6 +518,17 @@ def probe_reasoning_format(
             message=(
                 f"Preflight probe detected unrecognized reasoning delimiter(s): "
                 f"{', '.join(ext.unknown_tags)}. Please specify --think-tags <open> <close>."
+            ),
+        )
+    if expect_reasoning and not ext.had_reasoning:
+        fmt = ext.detected_format or "plain"
+        return FormatProbeResult(
+            status="needs_user_input",
+            format_name=fmt,
+            message=(
+                f"Preflight probe expected reasoning traces (--expect-reasoning), but received "
+                f"format={fmt!r} with no reasoning tags or reasoning_content. Check chat template, "
+                f"--system-mode, or chat_template_kwargs."
             ),
         )
     if ext.ok:

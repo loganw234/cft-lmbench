@@ -54,15 +54,25 @@ def _chat_completion_http(
     temperature: float | None,
     timeout_s: float = 300.0,
     extra_body: dict[str, Any] | None = None,
+    system_mode: str = "system",
 ) -> dict[str, Any]:
     """Zero-dependency OpenAI-compatible /chat/completions POST via urllib."""
+    if system_mode == "system":
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ]
+    elif system_mode == "user-prefix":
+        messages = [
+            {"role": "user", "content": f"{system_prompt}\n\n---\n\n{user_prompt}"},
+        ]
+    else:
+        raise ValueError(f"unknown system_mode {system_mode!r}; expected 'system' or 'user-prefix'")
+
     url = base_url.rstrip("/") + "/chat/completions"
     payload: dict[str, Any] = {
         "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
+        "messages": messages,
         "max_tokens": max_tokens,
     }
     if temperature is not None:
@@ -74,7 +84,7 @@ def _chat_completion_http(
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
-        "User-Agent": "cft-lmbench/1.2",
+        "User-Agent": "cft-lmbench/1.3",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -116,15 +126,16 @@ def _call_with_retry(fn, *, max_retries: int = 4, base_delay: float = 2.0) -> di
         try:
             return fn()
         except urllib.error.HTTPError as exc:
-            last_exc = exc
-            # Don't retry 400/401/403/404 client errors
-            if exc.code in (400, 401, 403, 404):
-                err_body = ""
-                try:
-                    err_body = exc.read().decode("utf-8", errors="replace")[:400]
-                except Exception:
-                    pass
-                raise RuntimeError(f"HTTP {exc.code}: {err_body}") from exc
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", errors="replace")[:400]
+            except Exception:
+                pass
+            http_err = RuntimeError(f"HTTP {exc.code}: {err_body}")
+            last_exc = http_err
+            # Don't retry 400/401/403/404/422 client/schema errors (R2-16)
+            if exc.code in (400, 401, 403, 404, 422):
+                raise http_err from exc
         except Exception as exc:
             last_exc = exc
         if attempt + 1 < max_retries:
@@ -197,6 +208,7 @@ def run_api_eval(
     model: str,
     out_dir: Path,
     api_key: str = "",
+    label: str | None = None,
     tiers: tuple[str, ...] = TIER_IDS,
     difficulties: tuple[str, ...] | None = None,
     languages: tuple[str, ...] | None = None,
@@ -209,19 +221,31 @@ def run_api_eval(
     reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
     skip_probe: bool = False,
     interactive: bool = False,
+    expect_reasoning: bool = False,
+    system_mode: str = "system",
+    seed: int | None = None,
     timeout_s: float = 300.0,
     extra_body: dict[str, Any] | None = None,
     bijection_seed: int | None = None,
 ) -> dict[str, Any]:
     """Execute a resumable OpenAI-compatible evaluation and emit reports."""
+    if system_mode not in ("system", "user-prefix"):
+        raise ValueError(f"unknown system_mode {system_mode!r}; expected 'system' or 'user-prefix'")
     auth = load_authority()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     jsonl_path = out_dir / "completions.jsonl"
 
+    model_label = label or model
+    norm_tiers = tuple(str(t).strip().upper() for t in tiers)
     resolved_fmt = resolve_reasoning_format(reasoning_format)
+    req_fmt_label = (
+        reasoning_format.name
+        if isinstance(reasoning_format, ReasoningFormat)
+        else (f"{reasoning_format[0]}|{reasoning_format[1]}" if isinstance(reasoning_format, tuple) else str(reasoning_format or "auto"))
+    )
     work_items = select_tasks(
-        tiers=tiers,
+        tiers=norm_tiers,
         difficulties=difficulties,
         languages=languages,
         families=families,
@@ -235,6 +259,14 @@ def run_api_eval(
             return build_seeded_tier_spec(tier_id, lang, seed=bijection_seed)
         return tier_id
 
+    def _body_for_sample(sidx: int) -> dict[str, Any] | None:
+        eb = dict(extra_body) if extra_body else {}
+        if seed is not None:
+            eb["seed"] = int(seed) + sidx
+        elif "seed" in eb and isinstance(eb["seed"], int) and sidx > 0:
+            eb["seed"] = int(eb["seed"]) + sidx
+        return eb or None
+
     # Load existing completed records for exact resume.
     existing: dict[tuple[str, str, int], dict[str, Any]] = {}
     if jsonl_path.exists():
@@ -247,11 +279,24 @@ def run_api_eval(
             key = (norm_t, str(rec["task_id"]), int(rec.get("sample_idx", 0)))
             existing[key] = rec
 
-    # 1-sample preflight reasoning-format probe (when using 'auto' and starting fresh)
-    if not skip_probe and resolved_fmt == "auto" and not existing:
-        p_tier, p_task = work_items[0]
+    existing_server_models: set[str] = {
+        str(r["server_model"]) for r in existing.values() if r.get("server_model")
+    }
+    probe_format_seen: str | None = None
+
+    # 1-sample preflight probe on the LONGEST selected (tier, task) prompt so both
+    # reasoning-format AND context-length admission are validated on call #1 (R2-14).
+    if not skip_probe and not existing:
+        p_tier, p_task = max(
+            work_items,
+            key=lambda it: len(it[1].system_prompt(_tier_arg(it[0], it[1].language))) + len(it[1].prompt),
+        )
         p_spec = _tier_arg(p_tier, p_task.language)
-        print(f"[preflight] probing {model} on ({p_tier}, {p_task.task_id})...", flush=True)
+        print(
+            f"[preflight] probing {model_label} ({model}) on longest prompt ({p_tier}, {p_task.task_id}) "
+            f"[system_mode={system_mode}, fmt={req_fmt_label}, expect_reasoning={expect_reasoning}]...",
+            flush=True,
+        )
         resp = _call_with_retry(
             lambda: _chat_completion_http(
                 base_url=base_url,
@@ -262,15 +307,19 @@ def run_api_eval(
                 max_tokens=max_tokens,
                 temperature=temperature,
                 timeout_s=timeout_s,
-                extra_body=extra_body,
+                extra_body=_body_for_sample(0),
+                system_mode=system_mode,
             )
         )
         probe = probe_reasoning_format(
             resp["content"],
             expected_lang=p_task.language,
+            reasoning_format=resolved_fmt,
             reasoning_text=resp["reasoning_content"],
             finish_reason=resp["finish_reason"],
+            expect_reasoning=expect_reasoning,
         )
+        probe_format_seen = probe.format_name
         print(f"[preflight] {probe.message}", flush=True)
         if probe.status == "needs_user_input":
             if interactive and sys.stdin.isatty():
@@ -280,7 +329,7 @@ def run_api_eval(
                     f"Preflight stopped: {probe.message} "
                     f"(re-run with --think-format <name|none> or --think-tags <open> <close>)"
                 )
-        # Keep the probe completion as sample 0 of work_items[0] so zero tokens are wasted!
+        # Keep the probe completion as sample 0 of the probed task so zero tokens are wasted!
         v = p_task.score(
             auth,
             resp["content"],
@@ -317,6 +366,8 @@ def run_api_eval(
         with open(jsonl_path, "a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(rec) + "\n")
         existing[(p_tier, p_task.task_id, 0)] = rec
+        if resp.get("server_model"):
+            existing_server_models.add(str(resp["server_model"]))
 
     pending = [
         (tier, task, sidx)
@@ -327,7 +378,7 @@ def run_api_eval(
 
     total = len(work_items) * samples_per_task
     done_count = total - len(pending)
-    print(f"[eval] model={model} total={total} cached={done_count} pending={len(pending)} workers={workers}", flush=True)
+    print(f"[eval] model={model_label} api_model={model} total={total} cached={done_count} pending={len(pending)} workers={workers}", flush=True)
 
     write_lock = threading.Lock()
     score_lock = threading.Lock()
@@ -348,9 +399,15 @@ def run_api_eval(
                 max_tokens=max_tokens,
                 temperature=temperature,
                 timeout_s=timeout_s,
-                extra_body=extra_body,
+                extra_body=_body_for_sample(sidx),
+                system_mode=system_mode,
             )
         )
+        srv_mod = resp.get("server_model")
+        if existing_server_models and srv_mod and str(srv_mod) not in existing_server_models:
+            raise RuntimeError(
+                f"resume server_model mismatch: existing={sorted(existing_server_models)}, got={srv_mod!r}"
+            )
         with score_lock:
             v = task.score(
                 auth,
@@ -381,7 +438,7 @@ def run_api_eval(
             "reasoning_content": resp["reasoning_content"],
             "finish_reason": resp["finish_reason"],
             "usage": resp["usage"],
-            "server_model": resp.get("server_model"),
+            "server_model": srv_mod,
             "latency_s": resp["latency_s"],
             "timestamp_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
@@ -432,6 +489,11 @@ def run_api_eval(
 
     import hashlib as _hl
     manifest_sha = _hl.sha256(MANIFEST_PATH.read_bytes()).hexdigest() if MANIFEST_PATH.is_file() else None
+    tiers_present = [t for t in ALL_TIER_IDS if any(str(r.get("tier")) == t for r in ordered_recs)]
+    server_models_seen = sorted({str(r["server_model"]) for r in ordered_recs if r.get("server_model")})
+    resolved_fmt_label = (
+        resolved_fmt.name if isinstance(resolved_fmt, ReasoningFormat) else str(resolved_fmt)
+    )
     run_meta = {
         "suite_version": SUITE_VERSION,
         "manifest_sha256": manifest_sha,
@@ -439,18 +501,35 @@ def run_api_eval(
         "authority_python_tree": CFT_FP256_PYTHON_TREE,
         "prompt_version": PROMPT_VERSION,
         "prompt_bundle_sha256": prompt_bundle_sha256(),
-        "prompt_sha256_by_tier": prompt_sha256_by_tier(),
+        "prompt_sha256_by_tier": prompt_sha256_by_tier(bijection_seed=bijection_seed),
         "bijection_seed": bijection_seed,
+        "label": model_label,
+        "api_model": model,
+        "server_models_seen": server_models_seen,
         "base_url": base_url,
+        "system_mode": system_mode,
+        "reasoning_format_requested": req_fmt_label,
+        "reasoning_format": resolved_fmt_label,
+        "probe_format": probe_format_seen,
+        "expect_reasoning": expect_reasoning,
         "max_tokens": max_tokens,
         "temperature": temperature,
-        "tiers": list(tiers),
+        "seed": seed,
+        "extra_body": extra_body,
+        "tiers": tiers_present,
+        "tiers_requested": list(norm_tiers),
         "difficulties": list(difficulties) if difficulties else list(DIFFICULTIES),
         "limit_per_tier": limit_per_tier,
         "samples_per_task": samples_per_task,
         "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    summary = summarize_records(ordered_recs, model_name=model, run_meta=run_meta, auth=auth)
+    summary = summarize_records(
+        ordered_recs,
+        model_name=model_label,
+        run_meta=run_meta,
+        auth=auth,
+        reasoning_format=resolved_fmt,
+    )
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
     (out_dir / "report.md").write_text(format_markdown_report(summary), encoding="utf-8", newline="\n")
     return summary

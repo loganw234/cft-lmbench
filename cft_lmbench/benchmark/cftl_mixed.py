@@ -266,7 +266,7 @@ step rk4, h = 1/16
         difficulty="L2",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with state x: dx/dt = cosine(x) - integer_power(x, 3) / 4. "
+            "with state x: dx/dt = cosine(x) - integer_power(x, 3) / 4 using the dedicated integer-power built-in. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."
         ),
         reference_canonical="""\
@@ -288,7 +288,7 @@ step rk4, h = 1/16
         difficulty="L2",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with states (x, y): next x = base2_exponential(-absolute_value(y) / 2), "
+            "with states (x, y): next x = base2_exponential(-absolute_value(y) / 2) using the dedicated base-2 exponential built-in, "
             "if x >= 1/2 then next y = y / 2 + 1/4 else next y = y / 2 - 1/4."
         ),
         reference_canonical="""\
@@ -318,7 +318,7 @@ step map
         difficulty="L2",
         prompt=(
             "Write a CFTL program in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with state x > 0: dx/dt = 1 - integer_root(x, 3) / 2. "
+            "with state x > 0: dx/dt = 1 - integer_root(x, 3) / 2 using the dedicated integer-root built-in. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/8."
         ),
         reference_canonical="""\
@@ -415,7 +415,8 @@ step rk4, h = 1/16
         difficulty="L3",
         prompt=(
             "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with states (x, y) > 0: next x = integer_power(x / 2, 3) + 1/2, next y = integer_root(y + x, 3)."
+            "with states (x, y) > 0: using the dedicated integer-power and integer-root built-ins, "
+            "next x = integer_power(x / 2, 3) + 1/2, next y = integer_root(y + x, 3)."
         ),
         reference_canonical="""\
 system fp128_pr
@@ -486,7 +487,8 @@ step map
         difficulty="L3",
         prompt=(
             "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with states (x, y) > 0: next x = base2_exponential(-x / 3), next y = base2_logarithm(y + x + 1) / 2 + 1."
+            "with states (x, y) > 0: using the dedicated base-2 exponential and base-2 logarithm built-ins, "
+            "next x = base2_exponential(-x / 3), next y = base2_logarithm(y + x + 1) / 2 + 1."
         ),
         reference_canonical="""\
 system fp128_b2
@@ -636,7 +638,7 @@ step map
         difficulty="L4",
         prompt=(
             "Write a CFTL program in 256-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with states (x, y) > 0: "
+            "with states (x, y) > 0: using the dedicated integer-root and integer-power built-ins, "
             "dx/dt = integer_root(y + 1, 3) - x / 2, "
             "dy/dt = 1 - integer_power(x / 2, 2) - y / 4. "
             "Integrate with 4th-order Runge-Kutta and step size h = 1/16."

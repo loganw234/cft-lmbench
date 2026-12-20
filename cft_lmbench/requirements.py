@@ -303,15 +303,29 @@ def _build_ablated_program(
     decoded: list[dict[str, Any]],
     grp: frozenset[str],
 ) -> Any | None:
-    """Delete every instruction in `grp` (plus matching `endrep` if `repeat` in `grp`), stripping empty loops."""
+    """Ablate every instruction in `grp`.
+
+    For ALU / augmented-addition instructions that write a destination register `rd`,
+    replace with `ixor rd, rd, rd` (zeroing `rd` under the active-lane mask, R1-05)
+    rather than deleting, so idiomatic temp-register reuse across equal-valued shifts
+    (e.g. `ishl` + `ishr` on `cfta_num_20_bit_scale_diff`) cannot suffer false positives.
+    For control instructions (`repeat`/`endrep`, `setact`, `stl`, `stx`, `ldl`, `ldx`),
+    delete the instruction (plus matching `endrep` if `repeat` in `grp`) and strip empty loops.
+    """
     drop_mnems = set(grp)
     if "repeat" in drop_mnems:
         drop_mnems.add("endrep")
-    kept = [
-        (decoded[i]["mnemonic"], img.insns[i])
-        for i in range(len(decoded))
-        if decoded[i]["mnemonic"] not in drop_mnems
-    ]
+    ixor_op = auth.asm.OP_BY_NAME["ixor"]
+    kept: list[tuple[str, int]] = []
+    for i in range(len(decoded)):
+        mnem = decoded[i]["mnemonic"]
+        if mnem in drop_mnems:
+            d = decoded[i]["d"]
+            if (not d["ctrl"]) or mnem in ("augadd", "augerr"):
+                rd = int(d["rd"])
+                kept.append(("ixor", auth.asm.encode(ixor_op, rd=rd, ra=rd, rb=rd, ctrl=False)))
+            continue
+        kept.append((mnem, img.insns[i]))
     stripped = True
     while stripped:
         stripped = False
@@ -444,7 +458,16 @@ def check_cfta_requirements(
     live_ops, live_indices, live_scratch_indices, reachable_ops, loop_ranges = analyze_cfta_liveness(auth, img)
     decoded = _decode_cfta_insns(auth, img)
 
-    bad_forbidden = live_ops & req.forbidden_live_ops
+    # Exempt identity register-copy `select rd, r, r, r` from forbidden_live_ops (R1-08)
+    effective_live_ops: set[str] = set()
+    for idx in live_indices:
+        item = decoded[idx]
+        m = item["mnemonic"]
+        d = item["d"]
+        if m == "select" and (not d["ka"]) and (not d["kb"]) and int(d["ra"]) == int(d["rb"]):
+            continue
+        effective_live_ops.add(m)
+    bad_forbidden = effective_live_ops & req.forbidden_live_ops
     if bad_forbidden:
         return (
             False,

@@ -85,10 +85,10 @@ def extract_reasoning_trace(
     *,
     reasoning_format: str | ReasoningFormat | tuple[str, str] | None = "auto",
 ) -> str:
-    """Return the model's reasoning trace with 1-to-1 parity with `extract_program` (A3-14)."""
+    """Return the model's reasoning trace with 1-to-1 parity with `extract_program` (A3-14, R2-10)."""
     rc = row.get("reasoning_content") or row.get("reasoning")
     if isinstance(rc, str) and rc.strip():
-        return rc
+        return rc.strip()
     content = str(row.get("content") or "")
     if not content:
         return ""
@@ -99,7 +99,7 @@ def extract_reasoning_trace(
         reasoning_text=None,
         finish_reason=row.get("finish_reason"),
     )
-    return ext.extracted_reasoning
+    return ext.extracted_reasoning.strip()
 
 
 def _completion_tokens(row: dict[str, Any]) -> int | None:
@@ -233,7 +233,7 @@ def _calibration_block(rows: list[dict[str, Any]], traces: list[str]) -> dict[st
         if ctok is not None:
             toks_all.append(ctok)
             (toks_pass if passed else toks_fail).append(ctok)
-        tlen = len(tr)
+        tlen = len(tr.strip())
         if tlen > 0:
             chars_all.append(tlen)
             (chars_pass if passed else chars_fail).append(tlen)
@@ -316,7 +316,7 @@ def analyze_model_friction(
             tid = str(r["task_id"])
             lang = str(r.get("language", ""))
             task_lang[tid] = lang
-            trace = extract_reasoning_trace(r, reasoning_format=reasoning_format)
+            trace = extract_reasoning_trace(r, reasoning_format=reasoning_format).strip()
             traces.append(trace)
             tlen = len(trace)
             ctok = _completion_tokens(r)
@@ -492,6 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Analyze reasoning friction, calibration & self-catch across runs.")
     ap.add_argument("--run", action="append", required=True, help="LABEL=PATH_TO_COMPLETIONS_JSONL (repeatable)")
     ap.add_argument("--out-json", type=Path, required=True)
+    ap.add_argument("--think-format", default=None, help="Optional override reasoning format (default: read from sibling summary.json or 'auto')")
     args = ap.parse_args(argv)
 
     out: dict[str, Any] = {"schema_version": 2, "models": {}}
@@ -501,7 +502,18 @@ def main(argv: list[str] | None = None) -> int:
         label, path_str = spec.split("=", 1)
         p = Path(path_str)
         rows = [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
-        out["models"][label] = analyze_model_friction(rows, model_name=label)
+        rf: Any = args.think_format
+        if rf is None:
+            sib = p.parent / "summary.json"
+            if sib.is_file():
+                try:
+                    sib_meta = json.loads(sib.read_text(encoding="utf-8")).get("meta") or {}
+                    rf = sib_meta.get("reasoning_format") or "auto"
+                except Exception:
+                    rf = "auto"
+            else:
+                rf = "auto"
+        out["models"][label] = analyze_model_friction(rows, model_name=label, reasoning_format=rf)
 
     args.out_json.parent.mkdir(parents=True, exist_ok=True)
     args.out_json.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8", newline="\n")

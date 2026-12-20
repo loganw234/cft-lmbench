@@ -70,7 +70,7 @@ claim_verifications:
     evidence_paths: ["source/cft-lmbench/cft_lmbench/verify.py"]
     notes: "<REPLACE_NOTES_FOR_C04>"
   - claim_id: "C-05"
-    claim_summary: "Hardened v1.2 rescoring reproducibility across archived completions"
+    claim_summary: "Hardened v1.3 rescoring reproducibility across archived completions"
     status: "SUPPORTED"
     verification_method: "MECHANICAL_RECOMPUTATION"
     evidence_paths: ["artifacts/evals/completions-archive.tar.gz", "source/cft-lmbench/docs/mechanistic_diagnostics.json"]

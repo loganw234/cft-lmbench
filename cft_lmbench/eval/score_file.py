@@ -102,6 +102,7 @@ def score_completions_file(
         newline="\n",
     )
 
+    fmt_label = fmt.name if isinstance(fmt, ReasoningFormat) else str(fmt)
     summary = summarize_records(
         scored,
         model_name=model_name,
@@ -112,12 +113,14 @@ def score_completions_file(
             "authority_python_tree": CFT_FP256_PYTHON_TREE,
             "prompt_version": PROMPT_VERSION,
             "prompt_bundle_sha256": prompt_bundle_sha256(),
-            "prompt_sha256_by_tier": prompt_sha256_by_tier(),
+            "prompt_sha256_by_tier": prompt_sha256_by_tier(bijection_seed=bijection_seed),
             "bijection_seed": bijection_seed,
+            "reasoning_format": fmt_label,
             "source_file": _safe_source_label(Path(input_jsonl)),
             "generated_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         },
         auth=auth,
+        reasoning_format=fmt,
     )
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
     (out_dir / "report.md").write_text(format_markdown_report(summary), encoding="utf-8", newline="\n")

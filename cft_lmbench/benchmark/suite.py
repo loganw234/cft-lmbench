@@ -43,7 +43,7 @@ from . import (
 )
 from .types import DIFFICULTIES, CftaTaskSpec, CftlTaskSpec
 
-SUITE_VERSION = "lmbench-v1.2"
+SUITE_VERSION = "lmbench-v1.3"
 
 _BIT_OPS = frozenset({"iand", "ior", "ixor", "iadd", "isub", "ishl", "ishr"})
 _CFTL_DEDICATED_REQUIRED_OPS = frozenset({

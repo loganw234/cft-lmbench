@@ -349,6 +349,12 @@ def _split_comment(line: str) -> tuple[str, str]:
     return line[:semi], line[semi:]
 
 
+_CFTL_HEADER_ONLY_WORDS: frozenset[str] = frozenset(
+    (*CFTL_FORMATS, *CFTL_ROUNDS, *CFTL_INTEGRATORS)
+)
+_CFTL_HEADER_KEYWORDS: frozenset[str] = frozenset({"format", "round", "step"})
+
+
 def _transform_cftl_code(
     code: str,
     mapping: Mapping[str, str],
@@ -366,11 +372,24 @@ def _transform_cftl_code(
                 leaked.append(kw)
             return f"{lead}{mapped_kw}{rest}", leaked
 
+    # Position-aware format/round/integrator words (R1-09):
+    # Only map/forbid `fp32..fp256`, `rne..rmm`, `rk4`/`euler`/`map`/`stormer-verlet`
+    # on `format`, `round`, or `step` header lines so legal variable names like `map` or
+    # `rk4` in `let`/`state`/`param`/`next`/`d/dt` are never mangled or falsely leaked.
+    m_head = re.match(r"^[ \t]*([A-Za-z_][A-Za-z0-9_/-]*)\b", code)
+    head_kw = m_head.group(1) if m_head else ""
+    canon_head_kw = mapping.get(head_kw, head_kw)
+    is_header_line = (head_kw in _CFTL_HEADER_KEYWORDS) or (canon_head_kw in _CFTL_HEADER_KEYWORDS)
+
     def _repl(match: re.Match[str]) -> str:
         kind = match.lastgroup
         tok = match.group(0)
         if kind in ("hexnum", "decnum"):
             return tok
+        if not is_header_line:
+            canon_tok = mapping.get(tok, tok)
+            if tok in _CFTL_HEADER_ONLY_WORDS or canon_tok in _CFTL_HEADER_ONLY_WORDS:
+                return tok
         if forbidden and tok in forbidden:
             leaked.append(tok)
         return mapping.get(tok, tok)
@@ -380,11 +399,14 @@ def _transform_cftl_code(
 
 _CFTA_LINE_HEAD_RE = re.compile(
     r"^(?P<lead>[ \t]*)"
-    r"(?P<head>\.[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)"
+    r"(?P<head>\.[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)"
     r"(?P<tail>.*)$",
     re.DOTALL,
 )
-_CFTA_FIRST_ARG_RE = re.compile(r"^(?P<ws>[ \t]+)(?P<arg>[A-Za-z_][A-Za-z0-9_]*)(?P<rest>.*)$", re.DOTALL)
+_CFTA_FIRST_ARG_RE = re.compile(
+    r"^(?P<ws>[ \t]+|[ \t]*,[ \t]*)(?P<arg>[A-Za-z_][A-Za-z0-9_]*)(?P<rest>.*)$",
+    re.DOTALL,
+)
 
 
 def _transform_cfta_code(
@@ -431,8 +453,8 @@ def _transform_cfta_code(
         return f"{lead}{new_head}{tail}", leaked
 
     if "." in head:
-        base, suffix = head.split(".", 1)
-        new_head = f"{_map_word(base)}.{_map_word(suffix)}"
+        parts = head.split(".")
+        new_head = ".".join(_map_word(part) for part in parts)
     else:
         new_head = _map_word(head)
     return f"{lead}{new_head}{tail}", leaked

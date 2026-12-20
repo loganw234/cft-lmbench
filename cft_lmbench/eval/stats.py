@@ -286,6 +286,11 @@ def _group_stats(recs: list[dict[str, Any]]) -> dict[str, Any]:
     trunc_out = sum(1 for r in recs if not r.get("passed") and r.get("failure_code") == "truncated-output")
     trunc = trunc_think + trunc_out
 
+    prompt_toks = [
+        int(r["usage"]["prompt_tokens"])
+        for r in recs
+        if isinstance(r.get("usage"), dict) and r["usage"].get("prompt_tokens") is not None
+    ]
     comp_toks = [
         int(r["usage"]["completion_tokens"])
         for r in recs
@@ -319,6 +324,9 @@ def _group_stats(recs: list[dict[str, Any]]) -> dict[str, Any]:
         "truncated_count": trunc,
         "truncated_thinking_count": trunc_think,
         "truncated_output_count": trunc_out,
+        "min_prompt_tokens": min(prompt_toks) if prompt_toks else None,
+        "mean_prompt_tokens": round(sum(prompt_toks) / len(prompt_toks), 1) if prompt_toks else None,
+        "max_prompt_tokens": max(prompt_toks) if prompt_toks else None,
         "mean_completion_tokens": round(sum(comp_toks) / len(comp_toks), 1) if comp_toks else None,
         "mean_reasoning_tokens": round(sum(reas_toks) / len(reas_toks), 1) if reas_toks else None,
         "mean_latency_s": round(sum(lats) / len(lats), 3) if lats else None,
@@ -334,6 +342,7 @@ def summarize_records(
     model_name: str = "unknown",
     run_meta: dict[str, Any] | None = None,
     auth: Authority | None = None,
+    reasoning_format: Any = "auto",
 ) -> dict[str, Any]:
     """Compute complete tier, difficulty, family, failure, and paired McNemar stats."""
     recs = list(records)
@@ -372,7 +381,9 @@ def summarize_records(
             for r in trecs
             if not r.get("passed") and r.get("failure_code")
         )
-        bucket_counts = Counter(classify_row_bucket(r, auth=auth) for r in trecs)
+        bucket_counts = Counter(
+            classify_row_bucket(r, auth=auth, reasoning_format=reasoning_format) for r in trecs
+        )
         slip_pairs = Counter(
             str(r["prior_slip_pair"])
             for r in trecs

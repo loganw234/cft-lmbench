@@ -557,8 +557,8 @@ step map
         difficulty="L4",
         prompt=(
             "Write a CFTL discrete map in 64-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with state x > 0: if x >= 1, next x = integer_root(x, 3) / 2; "
-            "otherwise next x = integer_power(x + 1/2, 2)."
+            "with state x > 0: if x >= 1, next x = integer_root(x, 3) / 2 using the dedicated integer-root built-in; "
+            "otherwise next x = integer_power(x + 1/2, 2) using the dedicated integer-power built-in."
         ),
         reference_canonical="""\
 system pr_switch
@@ -579,7 +579,7 @@ step map
         difficulty="L4",
         prompt=(
             "Write a CFTL discrete map in 128-bit IEEE 754 floating-point with round-to-nearest-even "
-            "with states (x, y): "
+            "with states (x, y): using the IEEE 754 number-preferring minimum and maximum built-ins, "
             "let lo = minimum_number(x, y), let hi = maximum_number(x, y); "
             "if x <= y then next x = natural_exponential(-lo / 4) else next x = natural_logarithm(hi + 2) / 2; "
             "next y = (lo + hi) / 2."

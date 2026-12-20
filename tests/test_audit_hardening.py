@@ -447,9 +447,9 @@ def test_stats_mcnemar_no_underflow_and_full_precision():
 
 
 def test_tier_d_prompts_unambiguous_and_250_user_prompts_clean():
-    """v1.2 prompts must have zero Tier-D double-swap cross-refs and zero canonical syntax/token leaks."""
-    assert PROMPT_VERSION == "lmbench-v1.2"
-    assert SUITE_VERSION == "lmbench-v1.2"
+    """v1.3 prompts must have zero Tier-D double-swap cross-refs and zero canonical syntax/token leaks."""
+    assert PROMPT_VERSION == "lmbench-v1.3"
+    assert SUITE_VERSION == "lmbench-v1.3"
 
     p_cftl_d = cftl_spec_for_tier("D")
     p_cfta_d = cfta_spec_for_tier("D")
@@ -825,3 +825,141 @@ def test_a2_03_authority_bypasses_and_a2_17_verify_runner(tmp_path):
             text=True,
             check=True,
         ).stdout
+
+
+def test_r1_and_r2_prelaunch_audit_regressions(auth, tasks_by_id, tmp_path, monkeypatch):
+    """Permanent regression suite for all Auditor R1 (prompt/verifier/tier) & R2 (runner/serving) fixes."""
+    import io
+    import urllib.error
+
+    from cft_lmbench.eval import runner_api
+    from cft_lmbench.tiers import canonical_to_surface, surface_to_canonical
+
+    # R1-05: reusing destination register r3 across ishl + ishr on cfta_num_20_bit_scale_diff MUST pass!
+    t20 = tasks_by_id["cfta_num_20_bit_scale_diff"]
+    reuse_r3 = """\
+```cfta
+.format   fp64
+.deposits 1
+.const    ONE  = 0x1
+.const    SH52 = 0x34
+.const    HI   = 0x1000000000000000
+.const    SH8  = 0x8
+ishl      r3, ONE, SH52
+iadd      r4, r0, r3
+ishr      r3, HI, SH8
+isub      r6, r1, r3
+sub       r7, r4, r6
+deposit   r7
+halt
+```"""
+    v20 = t20.score(auth, reuse_r3, tier="A")
+    assert v20.passed, f"R1-05 regression: valid destination-register reuse failed: {v20}"
+
+    # R1-08: identity select register copy `select r6, r4, r4, r4` MUST be allowed on cfta_cmp_19_setact_filter!
+    t19 = tasks_by_id["cfta_cmp_19_setact_filter"]
+    id_copy_19 = """\
+```cfta
+.format   fp64
+.deposits 1
+.const    ZERO = 0.0
+cmplt     r3, ZERO, r0
+add       r4, r0, r1
+sub       r5, r0, r1
+select    r6, r4, r4, r4
+setact    r3
+select    r6, r5, r5, r5
+actall
+deposit   r6
+halt
+```"""
+    v19 = t19.score(auth, id_copy_19, tier="A")
+    assert v19.passed, f"R1-08 regression: identity select copy wrongly rejected: {v19}"
+
+    # R1-09: .cftl variable named `map` or `rk4` or `rdn` in expression/state position MUST pass Tiers B/C/D!
+    cftl_var = "system s\nformat fp64\nround rne\nstate map\nnext map = map + 1\nstep map\n"
+    for tier in ("A", "B", "C", "D"):
+        surf = canonical_to_surface(cftl_var, tier, "cftl")
+        back = surface_to_canonical(surf, tier, "cftl")
+        assert "state map" in back, f"R1-09 regression on Tier {tier}: {back}"
+        assert "next map = map + 1" in back, f"R1-09 regression on Tier {tier}: {back}"
+
+    # R1-12: optional comma after .format & multi-segment dotted opcode modifiers in Tier C
+    cfta_comma = ".dir_01, ty_02\n.dir_03 1\nop_02.kx.rm_03 r3, r0, r1\nctl_01 r3\nctl_02\n"
+    back_cfta = surface_to_canonical(cfta_comma, "C", "cfta")
+    assert ".format, fp64" in back_cfta or ".format fp64" in back_cfta
+    assert "add.kx.rdn" in back_cfta
+
+    # R2-01 / R2-02 / R2-15: --system-mode user-prefix merges system prompt into single user message
+    captured_payloads: list[dict] = []
+
+    class _FakeResp:
+        def __init__(self, body: bytes):
+            self._body = body
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def _fake_urlopen(req, timeout=300.0):
+        import json as _json
+        captured_payloads.append(_json.loads(req.data.decode("utf-8")))
+        resp_obj = {
+            "model": "mock-phi4",
+            "choices": [{"message": {"content": "<think>ok</think>\n```cftl\nsystem s\n```"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1234, "completion_tokens": 50},
+        }
+        return _FakeResp(_json.dumps(resp_obj).encode("utf-8"))
+
+    monkeypatch.setattr(runner_api.urllib.request, "urlopen", _fake_urlopen)
+    out = runner_api._chat_completion_http(
+        base_url="http://localhost:8000/v1",
+        api_key="",
+        model="mock-phi4",
+        system_prompt="SPEC_BODY",
+        user_prompt="TASK_BODY",
+        max_tokens=100,
+        temperature=0.6,
+        system_mode="user-prefix",
+    )
+    assert out["usage"]["prompt_tokens"] == 1234
+    assert len(captured_payloads) == 1
+    msgs = captured_payloads[0]["messages"]
+    assert len(msgs) == 1 and msgs[0]["role"] == "user"
+    assert "SPEC_BODY" in msgs[0]["content"] and "TASK_BODY" in msgs[0]["content"]
+
+    # R2-16: HTTP 422 fails fast on attempt 1 (no retries!) and preserves error body
+    attempts = {"n": 0}
+
+    def _fail_422():
+        attempts["n"] += 1
+        raise urllib.error.HTTPError(
+            "http://localhost:8000/v1/chat/completions",
+            422,
+            "Unprocessable Entity",
+            {},
+            io.BytesIO(b'{"detail":"bad chat_template_kwargs"}'),
+        )
+
+    with pytest.raises(RuntimeError) as exc422:
+        runner_api._call_with_retry(_fail_422, max_retries=4, base_delay=0.01)
+    assert attempts["n"] == 1, "R2-16 regression: HTTP 422 must fail fast without retrying"
+    assert "422" in str(exc422.value) and "bad chat_template_kwargs" in str(exc422.value)
+
+    # R2-09: prompt_tokens min/mean/max reported in summary stats
+    s_pt = summarize_records(
+        [
+            {"tier": "A", "task_id": "t1", "language": "cftl", "family": "f", "difficulty": "L1", "passed": True, "reward": 1.0, "usage": {"prompt_tokens": 1200, "completion_tokens": 100}},
+            {"tier": "A", "task_id": "t2", "language": "cftl", "family": "f", "difficulty": "L1", "passed": True, "reward": 1.0, "usage": {"prompt_tokens": 1800, "completion_tokens": 200}},
+        ],
+        model_name="pt-test",
+    )
+    ov_pt = s_pt["tiers"]["A"]["overall"]
+    assert ov_pt["min_prompt_tokens"] == 1200
+    assert ov_pt["mean_prompt_tokens"] == 1500.0
+    assert ov_pt["max_prompt_tokens"] == 1800

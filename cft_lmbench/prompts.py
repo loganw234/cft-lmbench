@@ -26,11 +26,12 @@ from .tiers import (
     CFTL_PERMUTED_PAIRS,
     CFTL_ROUNDS,
     TierSpec,
+    build_seeded_tier_spec,
     canonical_to_surface,
     resolve_tier_spec,
 )
 
-PROMPT_VERSION = "lmbench-v1.2"
+PROMPT_VERSION = "lmbench-v1.3"
 
 # Plain-math meanings for every Tier-D permuted canonical token so the Tier-D table
 # NEVER cross-references another swapped mnemonic (eliminating double-swap ambiguity).
@@ -62,8 +63,8 @@ _CFTL_CANONICAL_GLOSS: dict[str, str] = {
 }
 
 _CFTA_CANONICAL_GLOSS: dict[str, str] = {
-    "add": "floating-point addition (ra + rc)",
-    "sub": "floating-point subtraction (ra - rc)",
+    "add": "floating-point addition (ra + rb)",
+    "sub": "floating-point subtraction (ra - rb)",
     "min": "floating-point minimum",
     "max": "floating-point maximum",
     "minnum": "IEEE 754 number-preferring minimum",
@@ -117,7 +118,6 @@ halt"""
 _CANONICAL_CFTA_EX2 = """\
 .format   fp64
 .deposits 1
-.const    I1  = 0x1
 .reg      idx = r3
 .reg      acc = r4
 .reg      tmp = r5
@@ -125,7 +125,7 @@ _CANONICAL_CFTA_EX2 = """\
 repeat 4
   stx     r0, idx, +1
 endrep
-sub       idx, idx, idx
+ixor      idx, idx, idx
 repeat 4
   ldx     tmp, idx, +1
   add     acc, acc, tmp
@@ -191,7 +191,7 @@ def cftl_spec_for_tier(tier: str | TierSpec) -> str:
         f"- `{s('system')} <NAME>` (required, unique)",
         f"- `{s('format')} {s('fp32')} | {s('fp64')} | {s('fp128')} | {s('fp256')}` (required, unique)",
         f"- `{s('round')} {s('rne')} | {s('rtz')} | {s('rdn')} | {s('rup')} | {s('rmm')}` (optional; default `{s('rne')}`)",
-        f"- `{s('state')} <svar>, ...` (`NAME`, `NAME[N]`, or `NAME[N] {s('cyclic')}`)",
+        f"- `{s('state')} <svar>, ...` (`NAME`, `NAME[N]`, or `NAME[N] {s('cyclic')}`, which wraps `u[i+1]`/`u[i-1]` mod `N` automatically; no `%` operator)",
         f"- `{s('tangent')} <NAME>, ...` (optional variational equations)",
         f"- `{s('const')} <NAME> = <expr>, ...` / `{s('param')} <NAME> = <expr>, ...`",
         f"- `{s('lane')} {s('param')} <NAME> [= <expr>], ...`",
@@ -201,15 +201,15 @@ def cftl_spec_for_tier(tier: str | TierSpec) -> str:
         f"- `{s('step')} {s('rk4')}, h = <expr>` (4th-order Runge-Kutta) | `{s('step')} {s('euler')}, h = <expr>` (forward Euler)",
         f"- `{s('step')} {s('stormer-verlet')}, h = <expr>, q = (<names>), p = (<names>)`",
         f"- `{s('step')} {s('map')}` (for `{s('next')}` maps)",
-        f"- `{s('expansion')} <NAME> ... {s('end')}` (optional reusable expansion block)",
+        f"- `{s('expansion')} ... {s('end')}` (optional reusable expansion block)",
         "",
         "## Operators & Built-ins",
         f"- Arithmetic: `+`, `-`, `*`, `/`, unary `-`, `{s('fma')}(a, b, c)` (= a*b+c in one rounding), `{s('sqrt')}(a)`",
         f"- Comparisons & select: `{s('<')}` (less-than), `{s('<=')}` (less-or-equal), `{s('>')}` (greater-than), `{s('>=')}` (greater-or-equal), `==`, `{s('select')}(cond, a, b)`",
-        f"- Sign & extrema: `{s('abs')}(a)`, `{s('copysign')}(a, b)`, `{s('min')}(a, b)`, `{s('max')}(a, b)`, `{s('minnum')}(a, b)`, `{s('maxnum')}(a, b)`",
-        f"- Transcendentals: `{s('exp')}`, `{s('expm1')}`, `{s('exp2')}`, `{s('log')}`, `{s('log1p')}`, `{s('log2')}`, "
+        f"- Sign & extrema: `{s('abs')}(a)`, `{s('copysign')}(mag, sign)`, `{s('min')}(a, b)`, `{s('max')}(a, b)`, `{s('minnum')}(a, b)` (IEEE 754 number-preferring min), `{s('maxnum')}(a, b)` (IEEE 754 number-preferring max)",
+        f"- Transcendentals: `{s('exp')}` (e^x), `{s('expm1')}` (e^x-1), `{s('exp2')}` (2^x), `{s('log')}` (ln x), `{s('log1p')}` (ln(1+x)), `{s('log2')}` (log_2 x), "
         f"`{s('sin')}`, `{s('cos')}`, `{s('tan')}`, `{s('atan')}`, `{s('asin')}`, `{s('acos')}`, `{s('atan2')}(y, x)`, "
-        f"`{s('pow')}(x, y)`, `{s('powr')}(x, y)`, `{s('pown')}(x, n)`, `{s('rootn')}(x, n)`, `{s('compound')}(x, n)`",
+        f"`{s('pow')}(x, y)`, `{s('powr')}(x, y)`, `{s('pown')}(x, n)` (integer power x^n), `{s('rootn')}(x, n)` (integer n-th root x^(1/n)), `{s('compound')}(x, n)`",
     ]
 
     if spec.tier in ("A+", "B", "C"):
@@ -245,7 +245,7 @@ def cftl_spec_for_tier(tier: str | TierSpec) -> str:
         "## Strict Rules",
         f"- NEVER mix `{s('d/dt')}` and `{s('next')}` in one system.",
         "- Every declared constant, parameter, and local binding MUST be used.",
-        "- No `^` or `**` power operator; no `!=`; no chained comparisons.",
+        "- No `^` or `**` power operator; no `%`, `!=`, unary `+`, or chained comparisons; `h` and built-in names are reserved identifiers.",
         "",
         "## Examples",
         "Example 1 (4th-order Runge-Kutta damped/harmonic flow):",
@@ -297,24 +297,24 @@ def cfta_spec_for_tier(tier: str | TierSpec) -> str:
         "",
         "Each lane has 32 format-width registers `r0..r31`: inputs arrive in `r0` (a), `r1` (b), `r2` (c); `r3..r31` start at `+0.0`.",
         "",
-        "## Directives (top of file; `;` starts a comment; case-insensitive)",
+        "## Directives (top of file; `;` starts a comment; case-insensitive; `.const`/`.reg`/`.slot` share ONE case-insensitive namespace and cannot shadow `r0..r31`)",
         f"- `{s('.format')} {s('fp32')} | {s('fp64')} | {s('fp128')} | {s('fp256')}` (REQUIRED, FIRST directive)",
         f"- `{s('.deposits')} N` (REQUIRED; max `{s('deposit')}` calls per lane)",
-        f"- `{s('.const')} NAME = value` (decimal, hex-float, or raw hex bits)",
-        f"- `{s('.reg')} NAME = rN` / `{s('.slot')} NAME = N` / `{s('.scratch')} N` / `{s('.bank')} NAME` (optional)",
+        f"- `{s('.const')} NAME = value` (decimal or hex-float -> IEEE 754 float; `0x...` without `p` -> raw unsigned integer bits)",
+        f"- `{s('.reg')} NAME = rN` / `{s('.slot')} NAME = N` / `{s('.scratch')} N` (optional; default 256; `N` MUST be a power of two in `1..16777216`) / `{s('.bank')} NAME`",
         "",
-        "## ALU Instructions: `op[.rnd] rd, <operands>`",
+        "## ALU Instructions: `op[.rnd] rd, <operands>` (operands are registers or `.const` names only — NO bare numeric literals)",
         f"Optional rounding suffix: `.{s('rne')}` (default), `.{s('rtz')}`, `.{s('rdn')}` (down/-inf), `.{s('rup')}` (up/+inf), `.{s('rmm')}`.",
-        f"- 3-operand: `{s('fma')} rd, ra, rb, rc` (ra*rb+rc); `{s('select')} rd, ra, rb, rc` (ra if |rc|!=0 else rb)",
-        f"- 2-operand float: `{s('add')}` (ra+rb), `{s('sub')}` (ra-rb), `{s('mul')}` (ra*rb), `{s('copysign')}`, `{s('min')}`, `{s('max')}`, `{s('minnum')}`, `{s('maxnum')}`, `{s('cmplt')}`, `{s('cmple')}`, `{s('cmpeq')}`",
-        f"- 1-operand float: `{s('abs')}`, `{s('neg')}`, `{s('recip_seed')}` (~8.5-bit 1/ra), `{s('rsqrt_seed')}` (~8.5-bit 1/sqrt(ra))",
-        f"- 2-operand raw integer: `{s('iand')}`, `{s('ior')}`, `{s('ixor')}`, `{s('iadd')}`, `{s('isub')}`, `{s('ishl')}`, `{s('ishr')}`, `{s('icmplt')}`, `{s('imul')}`",
-        f"- Augmented exact addition: `{s('augadd')} rd, ra, rb` (roundTiesTowardZero sum), `{s('augerr')} rd, ra, rb` (exact rounding error ra+rb-augadd)",
+        f"- 3-operand (`rd, ra, rb, rc`): `{s('fma')}` (ra*rb+rc); `{s('select')}` (ra if |rc|!=0 else rb)",
+        f"- 2-operand float (`rd, ra, rb`): `{s('add')}` (ra+rb), `{s('sub')}` (ra-rb), `{s('mul')}` (ra*rb), `{s('copysign')}` (|ra| with sign of rb), `{s('min')}`, `{s('max')}`, `{s('minnum')}` (number-preferring min), `{s('maxnum')}` (number-preferring max), `{s('cmplt')}` (ra<rb -> 1.0/+0.0), `{s('cmple')}` (ra<=rb -> 1.0/+0.0), `{s('cmpeq')}` (ra==rb -> 1.0/+0.0)",
+        f"- 1-operand float (`rd, ra`): `{s('abs')}`, `{s('neg')}`, `{s('recip_seed')}` (~8.5-bit 1/ra), `{s('rsqrt_seed')}` (~8.5-bit 1/sqrt(ra))",
+        f"- 2-operand raw integer (`rd, ra, rb`): `{s('iand')}`, `{s('ior')}`, `{s('ixor')}`, `{s('iadd')}`, `{s('isub')}`, `{s('ishl')}` (logical left shift; count = low raw integer bits of rb, e.g. `0x34`), `{s('ishr')}` (logical right shift; count = low raw integer bits of rb, e.g. `0x8`), `{s('icmplt')}` (1.0/+0.0), `{s('imul')}`",
+        f"- Augmented exact addition (registers ONLY, no `.const`, no rounding suffix): `{s('augadd')} rd, ra, rb` (roundTiesTowardZero sum), `{s('augerr')} rd, ra, rb` (exact rounding error ra+rb-augadd)",
         "",
-        "## Control Instructions",
+        "## Control Instructions (registers ONLY for rA/rD/rB, no `.const`)",
         f"- `{s('repeat')} N` ... `{s('endrep')}` (bounded loop; no `{s('halt')}` or `{s('actall')}` inside)",
-        f"- `{s('deposit')} rA`, `{s('setact')} rA`, `{s('actall')}`, `{s('halt')}`",
-        f"- `{s('stl')} rA, SLOT` / `{s('ldl')} rD, SLOT` / `{s('stx')} rA, rB [, STEP]` / `{s('ldx')} rD, rB [, STEP]`",
+        f"- `{s('deposit')} rA`, `{s('setact')} rA` (keep lanes with |rA|!=0), `{s('actall')}` (restore all lanes), `{s('halt')}`",
+        f"- `{s('stl')} rA, SLOT` / `{s('ldl')} rD, SLOT` / `{s('stx')} rA, rB [, STEP]` / `{s('ldx')} rD, rB [, STEP]` (`rB` is a raw unsigned integer slot index — initialize nonzero indices via a raw hex `{s('.const')}` and integer addition `{s('iadd')}`, NOT floating-point addition)",
         f"- `{s('quiet')}` ... `{s('endquiet')}` / `{s('raise')} rA`",
     ]
 
@@ -389,12 +389,17 @@ def prompt_bundle_sha256() -> str:
     return h.hexdigest()
 
 
-def prompt_sha256_by_tier() -> dict[str, dict[str, str]]:
-    """Deterministic SHA-256 per tier and language across ALL_TIER_IDS (including A+)."""
+def prompt_sha256_by_tier(*, bijection_seed: int | None = None) -> dict[str, dict[str, str]]:
+    """Deterministic SHA-256 per tier and language across ALL_TIER_IDS (honoring bijection_seed, R1-10)."""
     out: dict[str, dict[str, str]] = {}
     for tier in ALL_TIER_IDS:
         out[tier] = {}
         for lang in LANGUAGES:
-            txt = f"{PROMPT_VERSION}\n{system_prompt_for(tier, lang)}"
+            tier_arg: str | TierSpec = (
+                build_seeded_tier_spec(tier, lang, bijection_seed)
+                if (bijection_seed is not None and tier in ("B", "C"))
+                else tier
+            )
+            txt = f"{PROMPT_VERSION}\n{system_prompt_for(tier_arg, lang)}"
             out[tier][lang] = hashlib.sha256(txt.encode("utf-8")).hexdigest()
     return out

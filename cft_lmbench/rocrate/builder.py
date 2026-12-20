@@ -337,17 +337,17 @@ def _collect_rescored_overview(staged_repo: Path) -> tuple[list[dict[str, Any]],
     """Summarize hardened `docs/mechanistic_diagnostics.json` for `ro-crate-preview.html` (A2-10)."""
     mech_p = staged_repo / "docs" / "mechanistic_diagnostics.json"
     if not mech_p.is_file():
-        return [], "lmbench-v1.2"
+        return [], "lmbench-v1.3"
     try:
         data = json.loads(mech_p.read_text(encoding="utf-8"))
     except Exception:
-        return [], "lmbench-v1.2"
-    ver = str(data.get("scoring_version") or "lmbench-v1.2")
+        return [], "lmbench-v1.3"
+    ver = str(data.get("scoring_version") or "lmbench-v1.3")
     aplus_by_model: dict[str, dict[str, Any]] = {}
     results_dir = staged_repo / "results"
     if results_dir.is_dir():
         for sub in sorted(results_dir.iterdir()):
-            if not sub.name.startswith("v1_2_aplus_"):
+            if not (sub.name.startswith("v1_2_aplus_") or sub.name.startswith("v1_3_aplus_")):
                 continue
             sfile = sub / "summary.json"
             if not sfile.is_file():
@@ -724,9 +724,10 @@ def _build_rocrate_metadata(
             None,
         ),
         ("source/cft-lmbench/docs/LEDGER.md", "File", "Append-Only Verification & Experiment Ledger", "Chronological record of runs, catches, and rescore audits.", "text/markdown", None),
-        ("source/cft-lmbench/docs/EXPERIMENT_PLAN.md", "File", "Pre-Registered Experiment Plan (lmbench-v1.2)", "Confirmatory hypotheses H1-H5, Holm-Bonferroni family, and staged L40S / >=80GB execution matrix.", "text/markdown", None),
+        ("source/cft-lmbench/docs/EXPERIMENT_PLAN.md", "File", "Pre-Registered Experiment Plan (lmbench-v1.3)", "Confirmatory hypotheses H1-H6, Holm-Bonferroni family, per-model serving matrix, and staged L40S / >=80GB execution plan.", "text/markdown", None),
         ("source/cft-lmbench/docs/v1_0_vs_v1_1_rescore_delta.json", "File", "v1.0 vs v1.1 Hardened Rescore Delta JSON", "Historical task-level pass/fail delta across all 5,672 archived completions under v1.1.", "application/json", None),
-        ("source/cft-lmbench/docs/v1_0_vs_v1_2_rescore_delta.json", "File", "v1.0 vs v1.2 Hardened Rescore Delta JSON", "Exact task-level pass->fail and fail->pass delta across all 5,672 archived completions under v1.2.", "application/json", None),
+        ("source/cft-lmbench/docs/v1_0_vs_v1_2_rescore_delta.json", "File", "v1.0 vs v1.2 Hardened Rescore Delta JSON", "Historical task-level pass/fail delta across all 5,672 archived completions under v1.2.", "application/json", None),
+        ("source/cft-lmbench/docs/v1_0_vs_v1_3_rescore_delta.json", "File", "v1.0 vs v1.3 Hardened Rescore Delta JSON", "Exact task-level pass->fail and fail->pass delta across all 5,672 archived completions under v1.3.", "application/json", None),
         ("source/cft-lmbench/docs/aplus_control_deepseek.json", "File", "DeepSeek Tier A+ (canonical-table) Control Analysis JSON", "Paired A / A+ / B / C / D McNemar, Holm-Bonferroni, and compute-tax controls on deepseek-chat and deepseek-reasoner.", "application/json", None),
         ("source/cft-lmbench/docs/reasoning_friction.json", "File", "Reasoning Friction & Calibration Analysis JSON", "Paired bootstrap compute-tax ratios, fail-vs-pass calibration, and Tier B/C self-catch rates.", "application/json", None),
         ("source/cft-lmbench/docs/mechanistic_diagnostics.json", "File", "Tier-D Single-Op Slips & Failure-Bucket Diagnostics JSON", "Pure prior leakage vs single-operator prior slips and authority-verified 11-bucket failure breakdown.", "application/json", None),

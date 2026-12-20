@@ -35,7 +35,7 @@ List available verification stages:
 wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/verify/run.sh --list
 ```
 
-## Benchmark suite (`benchmark_lmbench_v1`, revision `lmbench-v1.2`)
+## Benchmark suite (`benchmark_lmbench_v1`, revision `lmbench-v1.3`)
 
 `benchmark_lmbench_v1` freezes **250 paired base tasks × 4 tiers = 1,000 paired instances** (125 `.cftl` + 125 `.cfta`, plus 250 matched Tier `A+` control prompts) across ten balanced families (25 tasks each) and four explicit difficulty strata (`L1`: 60, `L2`: 70, `L3`: 70, `L4`: 50), tightening single-seed 95% Wilson CIs to ±6.2 pp (vs ±10.1 pp exact Wilson half-width at $N=90$ in `cft-llm`):
 
@@ -57,11 +57,11 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 - Fails Tiers B and C with `canonical-token-leak` when submitted untranslated.
 - Fails Tier D with `prior_leakage=True` when submitted untranslated (zero self-dual or no-op tasks).
 - Has 0% canonical-hash overlap with held-out `cft-fp256/programs/` (0/114 unique canonical hashes from 142 held-out files) and 0 duplicate hashes within the suite.
-- Enforces `lmbench-v1.2` audit hardening (combining `cft-llm` Rounds 1–10 and our 4-auditor adversarial `cft-lmbench` sweep): `res.status == 0` on `.cfta`, exact `.cftl` `format`/`round`/`integrator` metadata + required dedicated built-in enforcement (`cftl-missing-required-op` on Tier-D-swapped primitives), bit-exact IEEE-754 deposits on directed-rounding and TwoSum EFT tasks, multi-initial-state non-degenerate `.cftl` maps/flows, `min_loop_depth` / `forbidden_live_ops` / `passthrough_ablation` / live-in-`quiet` / loop-contained `augadd`/`augerr` structural guards (`cft_lmbench/requirements.py`), zero leaked technical canonical tokens or syntax calls across all 250 user prompts, and a fail-closed 250-task adversarial stress gate (`cft_lmbench/benchmark/audit_stress.py`, `2,729` out-of-lane reference checks, `0` shortcuts/mutations).
+- Enforces `lmbench-v1.3` audit hardening (combining `cft-llm` Rounds 1–10, our 4-auditor adversarial `cft-lmbench` sweep, and targeted pre-launch R1/R2 prompt/verifier/serving audits): `res.status == 0` on `.cfta`, exact `.cftl` `format`/`round`/`integrator` metadata + required dedicated built-in enforcement (`cftl-missing-required-op` on Tier-D-swapped primitives), bit-exact IEEE-754 deposits on directed-rounding and TwoSum EFT tasks, multi-initial-state non-degenerate `.cftl` maps/flows, `min_loop_depth` / `forbidden_live_ops` (exempting identity `select rd, r, r, r` copies) / register-zeroing ALU `passthrough_ablation` / live-in-`quiet` / loop-contained `augadd`/`augerr` structural guards (`cft_lmbench/requirements.py`), complete `.cftl`/`.cfta` specification prompts (including `.const`/`.reg`/`.slot` unified namespace, decimal vs `0x...` raw integers, `.scratch N`, arities, `setact` polarity, `cyclic` auto-wrap, and seed-aware `prompt_sha256_by_tier`), zero leaked technical canonical tokens or syntax calls across all 250 user prompts, and a fail-closed 250-task adversarial stress gate (`cft_lmbench/benchmark/audit_stress.py`, `2,729` out-of-lane reference checks, `0` shortcuts/mutations).
 
 ## Multi-model reasoning-trace hygiene
 
-`cft_lmbench/extract.py` ships a depth-aware, case-insensitive, multi-format fixpoint registry covering 7 reasoning formats (`<think>`, `<thought>`, `<reasoning>`, `<|begin_of_thought|>`, `<|think|>`, `[THINK]`, Harmony channels), prompt-prefilled implicit-open closing tags, and structured API `reasoning_content` + `finish_reason`. Unrecognized reasoning wrappers (e.g. `<scratchpad>`, `[thought]`) are refused loudly with `unknown-reasoning-format`, empty fences are refused with `no-code-block`, `finish_reason="length"` fails closed even after closed fences (`truncated-output` when thinking closed, `truncated-thinking` when unclosed/empty), and `probe_reasoning_format()` supports a 1-sample preflight check before running a full sweep.
+`cft_lmbench/extract.py` ships a depth-aware, case-insensitive, multi-format fixpoint registry covering 7 auto-detected reasoning formats (`<think>`, `<thought>`, `<reasoning>`, `<|begin_of_thought|>`, `<|think|>`, `[THINK]`, Harmony channels) plus explicit `xml-think-prefilled` (for prompt-prefilled `<think>` templates like `Olmo-3-7B-Think` and `DeepSeek-R1-Distill-Llama-8B`), empty `<think>\n\n</think>` non-think echo stripping, optional `<response>...</response>` envelope unwrapping (Granite-3.3), and structured API `reasoning_content` + `finish_reason`. Unrecognized reasoning wrappers (e.g. `<scratchpad>`, `[thought]`) are refused loudly with `unknown-reasoning-format`, empty fences are refused with `no-code-block`, `finish_reason="length"` fails closed even after closed fences (`truncated-output` when thinking closed, `truncated-thinking` when unclosed/empty), and `probe_reasoning_format(..., expect_reasoning=...)` runs longest-prompt preflight validation on call #1.
 
 ## Completed 1,000-instance (`250 × 4 tiers`) results — `lmbench-v1` (archived baseline)
 
@@ -75,20 +75,20 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 | **`qwen3-4b-base`** *(local)* | **67.6%** (169/250) | **64.4%** (161/250) | **56.8%** (142/250) | **44.8%** (112/250) | **25/250 (`10.0%`) pure `prior_leakage`** + **24/250 (`9.6%`) `truncated-thinking`** (`3,999` avg tok, +62% vs A) | **−22.8 pp** ($p < 10^{-9}$) |
 | **`qwen3-1.7b-base`** *(local)* | **19.6%** (49/250) | **17.2%** (43/250) | **7.2%** (18/250) | **3.2%** (8/250) | **32/250 (`12.8%`) pure `prior_leakage`** + **61/250 (`24.4%`) `truncated-thinking`** (`38` canon leaks on C) | **−16.4 pp** ($p < 10^{-7}$) |
 
-### Offline `lmbench-v1 → lmbench-v1.2` verifier rescore audit
+### Offline `lmbench-v1 → lmbench-v1.3` verifier rescore audit
 
-Re-scoring all **5,672** saved `lmbench-v1.0` completions (the 5 completed 1,000-instance models above plus the paused 672-instance `qwen3-1.7b-cft-grpo` probe, holding the 3 tasks whose mathematical specs changed between `v1.0` and `v1.2` via `--legacy-v1-0-hold-prompt-changed`) under hardened `lmbench-v1.2` produces **61 `pass → fail` flips and 10 `fail → pass` flips** (full per-item record in [`docs/v1_0_vs_v1_2_rescore_delta.json`](docs/v1_0_vs_v1_2_rescore_delta.json); historical `v1.0 → v1.1` record retained in [`docs/v1_0_vs_v1_1_rescore_delta.json`](docs/v1_0_vs_v1_1_rescore_delta.json)):
+Re-scoring all **5,672** saved `lmbench-v1.0` completions (the 5 completed 1,000-instance models above plus the paused 672-instance `qwen3-1.7b-cft-grpo` probe, holding the 3 tasks whose mathematical specs changed between `v1.0` and `v1.2+` via `--legacy-v1-0-hold-prompt-changed`) under hardened `lmbench-v1.3` produces **59 `pass → fail` flips and 10 `fail → pass` flips** (full per-item record in [`docs/v1_0_vs_v1_3_rescore_delta.json`](docs/v1_0_vs_v1_3_rescore_delta.json); historical `v1.0 → v1.1` and `v1.0 → v1.2` records retained in [`docs/v1_0_vs_v1_1_rescore_delta.json`](docs/v1_0_vs_v1_1_rescore_delta.json) and [`docs/v1_0_vs_v1_2_rescore_delta.json`](docs/v1_0_vs_v1_2_rescore_delta.json)):
 
-| Model | Tier A (`v1 → v1.2`) | Tier B (`v1 → v1.2`) | Tier C (`v1 → v1.2`) | Tier D (`v1 → v1.2`) | Flips (`pass → fail` / `fail → pass`) |
+| Model | Tier A (`v1 → v1.3`) | Tier B (`v1 → v1.3`) | Tier C (`v1 → v1.3`) | Tier D (`v1 → v1.3`) | Flips (`pass → fail` / `fail → pass`) |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **`deepseek-reasoner`** | 99.2% → 98.4% (−2) | 96.8% → 97.2% (+1) | 98.0% → 97.6% (−1) | 96.0% → 95.2% (−2) | `5` p→f (`2` dir-rnd, `2` dead/non-indexed scratch, `1` vacuous op) / `1` f→p (`.reg` alias) |
-| **`qwen4-35b-a3b`** | 90.4% → 89.6% (−2) | 87.6% → 88.8% (+3) | 88.0% → 88.0% (0) | 81.2% → 80.0% (−3) | `7` p→f (`3` live-op, `2` oracle, `2` vacuous op) / `5` f→p (`.reg` aliases) |
+| **`deepseek-reasoner`** | 99.2% → 98.8% (−1) | 96.8% → 97.2% (+1) | 98.0% → 97.6% (−1) | 96.0% → 95.2% (−2) | `4` p→f (`2` dir-rnd, `2` dead/non-indexed scratch) / `1` f→p (`.reg` alias) |
+| **`qwen4-35b-a3b`** | 90.4% → 89.6% (−2) | 87.6% → 89.2% (+4) | 88.0% → 88.0% (0) | 81.2% → 80.0% (−3) | `6` p→f (`3` live-op, `2` oracle, `1` vacuous op) / `5` f→p (`.reg` aliases) |
 | **`deepseek-chat`** | 89.6% → 89.6% (0) | 79.6% → 80.4% (+2) | 76.4% → 76.8% (+1) | 57.2% → 55.2% (−5) | `6` p→f (`4` rounding, `2` oracle) / `4` f→p (`.reg` aliases) |
 | **`qwen3-4b-base`** | 67.6% → 66.4% (−3) | 64.4% → 63.2% (−3) | 56.8% → 54.0% (−7) | 44.8% → 43.2% (−4) | `17` p→f (`6` live-op, `5` rounding, `4` `.cftl` req-op, `2` TwoSum) / `0` f→p |
 | **`qwen3-1.7b-base`** | 19.6% → 17.6% (−5) | 17.2% → 16.4% (−2) | 7.2% → 5.2% (−5) | 3.2% → 2.4% (−2) | `14` p→f (`4` `.cftl` req-op, `4` fmt, `4` rnd, `1` TwoSum, `1` live-op) / `0` f→p |
 | **`qwen3-1.7b-cft-grpo`** *(672/1k)* | 48.0% → 44.4% (−9) | 19.2% → 18.4% (−2) | 5.23% → 4.65% (−1) | — | `12` p→f (`3` `.cftl` req-op, `3` live-op, `2` vacuous, `1` `status-16`, `1` fmt, `1` rnd, `1` oracle) / `0` f→p |
 
-All 10 `fail → pass` flips are legitimate `.cfta` `.reg` user-alias completions rescued by `A1-01` position-aware leak checking, and all 61 `pass → fail` flips are verified contract/numerical defects (max shift across the 5 completed 1k models is `−2.8 pp` on `qwen3-4b-base` Tier C, and `−3.6 pp` on partial `qwen3-1.7b-cft-grpo` Tier A). All new evaluations run cleanly on **`lmbench-v1.2`**.
+All 10 `fail → pass` flips are legitimate `.cfta` `.reg` user-alias completions rescued by `A1-01` position-aware leak checking; `lmbench-v1.3` (`R1-05`) additionally rescued the 2 valid destination-register-reusing `cfta_num_20_bit_scale_diff` completions (`deepseek-reasoner` Tier A, `qwen4-35b-a3b` Tier B), leaving strictly 59 verified contract/numerical defects (max shift across the 5 completed 1k models is `−2.8 pp` on `qwen3-4b-base` Tier C, and `−3.6 pp` on partial `qwen3-1.7b-cft-grpo` Tier A). All new evaluations run cleanly on **`lmbench-v1.3`**.
 
 ### Stage 0 control (`lmbench-v1.2`): Tier `A+` (`canonical-table`) isolates table overhead from lexical stripping
 
@@ -101,6 +101,7 @@ Running our pre-registered Stage 0 control sweep ([`docs/EXPERIMENT_PLAN.md`](do
 
 1. **Zero lookup-table accuracy penalty:** Adding the Tier-C-matched Markdown lookup tables with canonical tokens (**Tier `A → A+`**) has zero negative effect on `deepseek-chat` (`89.6% → 90.0%`, `+0.4 pp`, $p = 1.0$) and a non-significant `−0.8 pp` (`p = 0.754`) on `deepseek-reasoner`. The entire `−9.6 pp` (`A+ → B`), `−13.2 pp` (`A+ → C`), and `−34.8 pp` (`A+ → D`, $p_{\text{Holm}} = 3.4 \times 10^{-20}$) accuracy drop on `deepseek-chat` comes from lexical stripping and semantic permutation, not prompt length.
 2. **Table-matched monotonic compute tax on `deepseek-reasoner`:** Supplying the explicit lookup table in `Tier A+` eliminates `.cfta` syntax-recall search (`1,208 → 783` completion tokens, `A+/A = 0.65× [0.55, 0.76]`), exposing a strictly monotonic test-time compute tax across all four table-matched regimes: **`A+` (`783`, `1.00×`) → `B` (`914`, `1.17×`) → `C` (`1,137`, `1.45×`) → `D` (`1,422`, `1.82×`)**.
+3. **`lmbench-v1.3` pre-launch sanity verification (`results/v1_3_aplus_deepseek_{chat,reasoner}/`):** After applying all 33 pre-launch R1/R2 prompt, verifier, and runner fixes, a fresh Tier `A+` run on **`deepseek-reasoner`** jumped from `244/250 (97.6%)` (`783.3` mean tok) to **`246/250 (98.4%)` (`[96.0%, 99.4%]`, `.cftl` `100.0%`, `.cfta` `96.8%`, `693.9` mean tok — −11.4% tokens, `0` spec-ambiguity or `requirement-*` failures)**, while **`deepseek-chat`** scored **`222/250 (88.8%)`** (`.cftl` `98.4%`, `.cfta` `79.2%`).
 
 ### Key patterns across the five archived models
 
@@ -111,7 +112,7 @@ Running our pre-registered Stage 0 control sweep ([`docs/EXPERIMENT_PLAN.md`](do
    - *Small reasoning (`qwen3-4b-base`, `qwen3-1.7b-base`, 8k):* suffer **both** direct prior leakage (`10.0%` and `12.8%` of all Tier-D tasks) **and** thinking-budget exhaustion (`9.6%` and `23.2%` `truncated-thinking`).
 2. **Sharp 1.7B → 4B phase transition on structural opacity (Tier C):** Under `lmbench-v1.2`, `qwen3-4b-base` retains `54.0%` (`135/250`, only `6` canonical-token leaks), whereas `qwen3-1.7b-base` collapses to `5.2%` (`13/250`, `30` canonical-token leaks; paired `B → C = −11.2 pp`, $p_{\text{family-Holm}} = 1.8 \times 10^{-4}$).
 
-### Mechanistic prior-interference, failure-bucket & reasoning-friction diagnostics (`lmbench-v1.2`)
+### Mechanistic prior-interference, failure-bucket & reasoning-friction diagnostics (`lmbench-v1.3`)
 
 Running:
 
@@ -119,12 +120,12 @@ Running:
 python3 -B -m cft_lmbench.eval.mechanistic --runs-root runs --legacy-v1-0-hold-prompt-changed \
   --out-mechanistic docs/mechanistic_diagnostics.json \
   --out-friction docs/reasoning_friction.json \
-  --out-delta docs/v1_0_vs_v1_2_rescore_delta.json
+  --out-delta docs/v1_0_vs_v1_3_rescore_delta.json
 ```
 
-across all **5,672** archived completions (exact 0-mismatch parity with [`docs/v1_0_vs_v1_2_rescore_delta.json`](docs/v1_0_vs_v1_2_rescore_delta.json)) yields [`docs/mechanistic_diagnostics.json`](docs/mechanistic_diagnostics.json) and [`docs/reasoning_friction.json`](docs/reasoning_friction.json):
+across all **5,672** archived completions (exact 0-mismatch parity with [`docs/v1_0_vs_v1_3_rescore_delta.json`](docs/v1_0_vs_v1_3_rescore_delta.json)) yields [`docs/mechanistic_diagnostics.json`](docs/mechanistic_diagnostics.json) and [`docs/reasoning_friction.json`](docs/reasoning_friction.json):
 
-| Model | Tier-D Pass (`v1.2`) | Pure Prior Leak | Single-Op Slip (`prior_slip_pair`) | Combined Prior Share of D Fails | Tier-D `truncated_thinking` | Paired Compute Tax (`completion_tokens`, 95% Boot CI) | Strict Tier B / C In-Trace Self-Catch |
+| Model | Tier-D Pass (`v1.3`) | Pure Prior Leak | Single-Op Slip (`prior_slip_pair`) | Combined Prior Share of D Fails | Tier-D `truncated_thinking` | Paired Compute Tax (`completion_tokens`, 95% Boot CI) | Strict Tier B / C In-Trace Self-Catch |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`deepseek-reasoner`** | 238/250 (95.2%) | 0 | **3** (`2` `rdn↔rup`, `1` `recip↔rsqrt`) | **25.0%** (3/12) | 0 | `D/A`: **1.18×** `[1.03, 1.33]` (`D/B`: 1.56×; `D/A+`: 1.82×) | **100.0%** / **100.0%** |
 | **`qwen4-35b-a3b`** | 200/250 (80.0%) | 0 | **2** (`1` `add↔sub`, `1` `rdn↔rup`) | **4.0%** (2/50) | **36/50 (72.0%)** *(+1 trunc-out)* | `D/A`: **1.81×** `[1.59, 2.05]` | **100.0%** / **99.6%** |
@@ -156,7 +157,7 @@ across all **5,672** archived completions (exact 0-mismatch parity with [`docs/v
 
 ```bash
 # Build & validate lightweight audit crate on WSL ext4 (never /mnt/c)
-wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/scripts/build_rocrate.sh --profile audit --version 1.2.0 --zip
+wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/scripts/build_rocrate.sh --profile audit --version 1.3.0 --zip
 ```
 
 ## Status
@@ -165,8 +166,9 @@ wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/scripts/build
 - **2026-12-16–17:** Completed full 1,000-instance local sweeps on `qwen4-35b-a3b`, `qwen3-4b-base`, and `qwen3-1.7b-base`; refreshed all four 5-model figures and verified all gates pass.
 - **2026-12-19:** Cross-audited `cft-lmbench` against all 10 rounds of `cft-llm-v1.0.10-audit`, cut `lmbench-v1.1`, added Tier `A+` / seeded B-C bijections, Tier-D single-op prior slips, 11-bucket failure decomposition, reasoning-friction diagnostics, and dual-profile RO-Crate 1.2 packaging (`12/12` stages in `verify/run.sh`).
 - **2026-12-20 (`lmbench-v1.2` 4-auditor remediation, pre-registration & Stage 0 Tier `A+` control):** Executed 4 independent adversarial audits (73 findings across verifier/benchmark, authority/RO-Crate/runners, stats/friction/mechanistic, and claims/docs); fixed all 73 findings with permanent mechanical regression controls (including `tests/test_doc_consistency.py`); re-froze `lmbench-v1.2` (`audit_stress --check`: 250/250 tasks, 2,729 out-of-lane checks, 0 shortcuts/mutations); authored pre-registered [`docs/EXPERIMENT_PLAN.md`](docs/EXPERIMENT_PLAN.md); and completed Stage 0 zero-GPU **Tier `A+` (`canonical-table`)** control sweeps on `deepseek-chat` (`90.0%`, `225/250`) and `deepseek-reasoner` (`97.6%`, `244/250`, `783` mean tok), confirming `H1` (`0.0 pp` lookup-table penalty and monotonic `1.00× → 1.17× → 1.45× → 1.82×` table-matched compute tax).
-- **Next ([`docs/EXPERIMENT_PLAN.md`](docs/EXPERIMENT_PLAN.md)):**
-  - **Phase A (RunPod Secure Cloud 48 GB L40S):** Bulk ≤14B native BF16 100%-ungated matrix (`Qwen3-0.6B/1.7B/4B/8B/14B` + `cft-llm` SFT/GRPO/STaR adapters + `Qwen3-8B` think/no-think + seeded `B`/`C` control + cross-family `Phi-4` / `Phi-4-mini`, `Olmo-3-7B` / `OLMo-2-1B`, `DeepSeek-R1-Distill-Llama-8B`, `SmolLM3-3B`, `Granite-3.3-2B/8B`, `Qwen2.5-Coder-7B`) cleanly on **`lmbench-v1.2`**.
+- **2026-12-20 (`lmbench-v1.3` targeted pre-launch R1/R2 rerun-risk audit & cloud runner kit):** Dispatched two targeted pre-launch auditors (`R1` prompt/oracle/verifier, 13 findings; `R2` model-serving/chat-template/extractor/runner across all 17 ungated Phase A HF checkpoints + 46 local `cft-llm` LoRAs, 20 findings) and fixed all 33 findings before renting cloud GPUs: completed `.cftl`/`.cfta` specification prompts (unified case-insensitive namespace, decimal vs `0x...` raw integer constants, `.scratch N`, arities, `setact` polarity, `cyclic` auto-wrap, seed-aware `prompt_sha256_by_tier`), switched ALU ablation to active-lane register zeroing (`R1-05`, rescuing both live `cfta_num_20_bit_scale_diff` false negatives cleanly → `59` verified `pass → fail` / `10` `fail → pass`), exempted identity `select rd, r, r, r` register copies (`R1-08`), added `xml-think-prefilled` + empty-`<think>` / `<response>` extraction hygiene, added `--system-mode user-prefix` / `--label` / `--seed` / `--expect-reasoning` / longest-prompt preflight / HTTP 422 fail-fast / `prompt_tokens` stats, pinned `scripts/templates/smollm3_fixed.jinja`, added reusable RunPod L40S scripts (`scripts/cloud/`), and verified `lmbench-v1.3` live on DeepSeek Tier `A+` (`deepseek-reasoner` **`246/250 = 98.4%`**, `693.9` mean tok; `deepseek-chat` **`222/250 = 88.8%`**).
+- **Next ([`docs/EXPERIMENT_PLAN.md`](docs/EXPERIMENT_PLAN.md), [`scripts/cloud/`](scripts/cloud/README.md)):**
+  - **Phase A (RunPod Secure Cloud 48 GB L40S):** Bulk ≤14.8B native BF16 100%-ungated matrix (`Qwen3-0.6B/1.7B/4B/8B/14B` + `cft-llm` `sft` / `grpo` v1 / SFT-merged `grpo_v2` / `star` adapters + `Qwen3-8B` think/no-think + seeded `B`/`C` control + cross-family `Phi-4` / `Phi-4-mini`, `Olmo-3-7B` / `OLMo-2-1B`, `DeepSeek-R1-Distill-Llama-8B`, `SmolLM3-3B`, `Granite-3.3-2B/8B`, `Qwen2.5-Coder-7B`) cleanly on **`lmbench-v1.3`**.
   - **Phase B (≥80 GB cloud GPU follow-up):** Unquantized BF16 **`qwen4-35b-a3b`** full 5-tier sweep (`A, A+, B, C, D`) with full checkpoint provenance (plus optional `Olmo-3-32B-Think` / `Qwen3-Coder-30B-A3B`; deferred from Phase A because ≥30B models in native BF16 exceed 48 GB VRAM).
 
 ## License

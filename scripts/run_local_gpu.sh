@@ -25,7 +25,7 @@ exec "$WORK_DIR/venv/bin/python" -u -m cft_lmbench.eval.runner_local \
   --label "$LABEL" \
   --out-dir "$OUT_DIR" \
   --batch-size "$BATCH_SIZE" \
-  --max-seq-length 10240 \
+  --max-seq-length 12288 \
   --max-new-tokens 8192 \
   --vram-fraction 0.78 \
   "$@"
