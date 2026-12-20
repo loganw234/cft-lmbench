@@ -43,5 +43,5 @@ echo "[build_rocrate] Building ${PROFILE} RO-Crate v${VERSION} -> ${OUT_DIR}"
     "${EXTRA_ARGS[@]}"
 
 echo "[build_rocrate] Running read-only validate.sh..."
-bash "$OUT_DIR/validate.sh"
+PYTHON="$PYTHON" bash "$OUT_DIR/validate.sh"
 echo "[build_rocrate] PASS: ${OUT_DIR}"

@@ -1,6 +1,6 @@
 # Pre-Registered Experiment Plan — `cft-lmbench` (`lmbench-v1.2`)
 
-**Status:** Pre-registered before running any `lmbench-v1.2` live evaluations (API or cloud GPU).  
+**Status:** Pre-registered before running any `lmbench-v1.2` cloud GPU evaluations (Stage 0 zero-GPU DeepSeek API `A+` controls completed 2026-12-20; Phase A cross-family ungated arms locked prior to L40S launch).  
 **Suite & Authority Pin:** `benchmark_lmbench_v1` revision **`lmbench-v1.2`**, pinned to `cft-fp256` commit `cc7b5c620af6967309e54cc6b78a1221d272ec1c` (`python/` tree `8f9a480d7bef8d34bbdb2ecc61fd5051760965c0`, language `v1.4`).  
 **Prior Baseline:** Archived `lmbench-v1.0` sweeps (5 completed 1,000-instance models + 1 paused 672-instance `qwen3-1.7b-cft-grpo` probe, 5,672 total transcripts) remain immutable and are treated strictly as hypothesis-generating exploratory evidence; all confirmatory tests below run fresh on hardened `lmbench-v1.2`.
 
@@ -25,6 +25,8 @@ All confirmatory p-values use exact two-sided paired McNemar tests (for $k = 1$)
   - Across the unspecialized `Qwen3` BF16 scaling ladder (`1.7B`, `4B`, `8B`, `14B`), Tier-C (`opaque-tokens`) and Tier-D (`permuted`) pass rates increase monotonically with parameter count, while the Tier-D failure mode transitions from combined `pure_prior_leakage + frontend_refusal` (`1.7B`) → mixed leakage + truncation (`4B`) → predominantly `truncated_thinking` / compute-bound (`8B–14B`).
 - **`H5` (Bijection-seed invariance):**
   - Resampling the opaque identifier assignment via `build_seeded_tier_spec(..., seed=s)` (`--bijection-seed 101` vs default Tier B/C) produces paired pass-rate differences within sampling noise ($|\Delta| < 5$ pp, non-significant after Holm-Bonferroni), verifying that Tier B/C drops reflect semantic opacity rather than arbitrary token strings.
+- **`H6` (Cross-family generalization & causal thinking-mode contrast — 100% ungated open weights):**
+  - The Tier-D false-prior penalty (`A → D` and `B → D`) and the mechanistic failure split between non-reasoning models (elevated `pure_prior_leakage + partial_prior_slip`, low/zero truncation) vs. matched-scale reasoning models (lower pure prior leakage, positive `D_over_A` compute tax) replicate across independent ungated model families (`Microsoft Phi-4`, `AllenAI Olmo-3`, `Llama-3 / R1-Distill`, `HuggingFace SmolLM3`, `IBM Granite-3.3`) and within-checkpoint thinking-ON vs. thinking-OFF ablations (`Qwen3-8B`, `Phi-4` vs `Phi-4-reasoning-plus`, `Phi-4-mini-instruct` vs `Phi-4-mini-reasoning`, `Olmo-3-7B-Instruct` vs `Olmo-3-7B-Think`).
 
 ### Secondary / Exploratory Analyses (Clearly Labeled Exploratory, Not Part of Confirmatory FWER)
 
@@ -45,28 +47,50 @@ To match hardware memory and hourly cost cleanly to model footprint without quan
 - **Tiers:** **Tier `A+` (`canonical-table`)**, full `N = 250` tasks each (`500` new API completions total), stored in dedicated `runs/v1_2_aplus_deepseek_{chat,reasoner}/` directories (never overwriting archived `v1_1k_*` transcripts).
 - **Goal:** Directly test `H1` (`A → A+ → B → C` separation on frontier non-reasoning vs. frontier reasoning models) before spending GPU hours.
 
-### Phase A — RunPod Secure Cloud **L40S (48 GB VRAM, ~$1.09/hr)** Bulk ≤14B BF16 Matrix
+### Phase A — RunPod Secure Cloud **L40S (48 GB VRAM, ~$1.09/hr)** Bulk ≤14B Native BF16 Matrix (100% Ungated)
 
-Selected because 48 GB VRAM fits every ≤14B model + LoRA adapter + 10,240-token KV cache cleanly in **native BF16** (zero 4-bit quantization confounds) with Ada Lovelace FP16/BF16 throughput and strong Secure Cloud reliability:
+Selected because 48 GB VRAM fits every ≤14.8B model + LoRA adapter + 10,240-token KV cache cleanly in **native BF16** (zero 4-bit quantization confounds) with Ada Lovelace FP16/BF16 throughput, vLLM continuous batching, and strong Secure Cloud reliability. Every checkpoint below is verified **`gated=False`** (MIT or Apache-2.0) on HuggingFace so any external researcher can reproduce the entire sweep without gate approvals:
 
-| Arm | Model / Checkpoint | Precision | Tiers | Samples ($k$) | Purpose |
+#### Track A-I — Qwen3 Scaling Ladder & `cft-llm` Specialization Arms (`H1`–`H5`)
+
+| Arm | HuggingFace Checkpoint / Adapter | Params (BF16) | Mode | Tiers | Purpose |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `A1` | `Qwen3-1.7B` (`base`) | BF16 | `A, A+, B, C, D` | `1` (opt. `5` on `A/C/D`) | Unspecialized 1.7B baseline on `lmbench-v1.2` |
-| `A2` | `Qwen3-1.7B` + `cft-llm` SFT adapter | BF16 | `A, A+, B, C, D` | `1` | Tests SFT-only lexical specialization (`H3`) |
-| `A3` | `Qwen3-1.7B` + `cft-llm` GRPO adapter | BF16 | `A, A+, B, C, D` | `1` | Completes paused 1.7B GRPO probe cleanly across all 5 tiers (`H3`) |
-| `A4` | `Qwen3-1.7B` + `cft-llm` STaR adapter | BF16 | `A, A+, B, C, D` | `1` | Compares STaR vs GRPO self-catch & prior rigidity (`H3`) |
-| `A5` | `Qwen3-4B` (`base`) | BF16 | `A, A+, B, C, D` | `1` | Unspecialized 4B baseline on `lmbench-v1.2` (`H4`) |
-| `A6` | `Qwen3-4B` + `cft-llm` SFT / GRPO / STaR adapters | BF16 | `A, A+, B, C, D` | `1` | Mid-small adapter rigidity comparison (`H3`) |
-| `A7` | `Qwen3-8B` (`base`) | BF16 | `A, A+, B, C, D` | `1` | Mid-scale unspecialized scaling point (`H4`) |
-| `A8` | `Qwen3-14B` (`base`) | BF16 | `A, A+, B, C, D` | `1` | Upper ≤14B BF16 scaling point (`H4`) |
-| `A9` | Seeded B/C control (`Qwen3-4B base`, `--bijection-seed 101`) | BF16 | `B, C` | `1` | Verifies bijection-seed invariance (`H5`) |
+| `A0` | `Qwen/Qwen3-0.6B` | 0.75B | Think | `A, A+, B, C, D` | Sub-1B lower bound of Qwen3 scaling curve (`H4`) |
+| `A1` | `Qwen/Qwen3-1.7B` (`base`) | 2.03B | Think | `A, A+, B, C, D` | Unspecialized 1.7B baseline on `lmbench-v1.2` (`H3`/`H4`) |
+| `A2` | `Qwen/Qwen3-1.7B` + `cft-llm` SFT adapter | 2.03B | Think | `A, A+, B, C, D` | Tests SFT-only lexical specialization (`H3`) |
+| `A3` | `Qwen/Qwen3-1.7B` + `cft-llm` GRPO adapter | 2.03B | Think | `A, A+, B, C, D` | Completes paused 1.7B GRPO probe across all 5 tiers (`H3`) |
+| `A4` | `Qwen/Qwen3-1.7B` + `cft-llm` STaR adapter | 2.03B | Think | `A, A+, B, C, D` | Compares STaR vs GRPO self-catch & prior rigidity (`H3`) |
+| `A5` | `Qwen/Qwen3-4B` (`base`) | 4.02B | Think | `A, A+, B, C, D` | Unspecialized 4B baseline on `lmbench-v1.2` (`H3`/`H4`) |
+| `A6` | `Qwen/Qwen3-4B` + `cft-llm` SFT / GRPO / STaR adapters | 4.02B | Think | `A, A+, B, C, D` | Mid-small adapter rigidity comparison (`H3`) |
+| `A7` | `Qwen/Qwen3-8B` (`base`, thinking ON) | 8.19B | Think | `A, A+, B, C, D` | Mid-scale unspecialized scaling point (`H4`/`H6`) |
+| `A7b` | `Qwen/Qwen3-8B` (`base`, thinking OFF) | 8.19B | Non-think | `A, A+, B, C, D` | Same-checkpoint causal thinking ON vs OFF ablation (`H6`) |
+| `A8` | `Qwen/Qwen3-14B` (`base`) | 14.77B | Think | `A, A+, B, C, D` | Upper ≤14B BF16 Qwen3 scaling point (`H4`) |
+| `A9` | Seeded B/C control (`Qwen/Qwen3-4B`, `--bijection-seed 101`) | 4.02B | Think | `B, C` | Verifies bijection-seed invariance (`H5`) |
 
-- **Inference settings:** `max_new_tokens=8192`, `max_seq_length=10240`, `temperature=0.6`, `top_p=0.95`, `top_k=20`, `seed=42`, `enable_thinking=True`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`, resumable JSONL checkpointing with `server_model` / `prompt_sha256_by_tier` / `manifest_sha256` recorded on every run.
+#### Track A-II — Ungated Cross-Family & Small/Mid Controls (`H6`)
+
+| Arm | HuggingFace Checkpoint | Family / License | Params (BF16) | Mode | Tiers | Contrast Paired With |
+| :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| `X1` | `allenai/OLMo-2-0425-1B-Instruct` | OLMo-2 (Apache-2.0) | 1.48B | Non-think | `A, A+, B, C, D` | 1B–2B cross-family floor vs `Qwen3-1.7B` |
+| `X2` | `ibm-granite/granite-3.3-2b-instruct` | Granite-3.3 (Apache-2.0) | 2.53B | Think / Non-think | `A, A+, B, C, D` | 2B-class cross-family control vs `Qwen3-1.7B` |
+| `X3` | `HuggingFaceTB/SmolLM3-3B` | SmolLM3 (Apache-2.0) | 3.08B | Think | `A, A+, B, C, D` | 3B cross-family reasoning control |
+| `X4a` | `microsoft/Phi-4-mini-instruct` | Phi-4 (MIT) | 3.84B | Non-think | `A, A+, B, C, D` | 4B-class within-family non-think vs `X4b` & `Qwen3-4B` |
+| `X4b` | `microsoft/Phi-4-mini-reasoning` | Phi-4 (MIT) | 3.84B | Think | `A, A+, B, C, D` | 4B-class within-family reasoning vs `X4a` & `Qwen3-4B` |
+| `X5a` | `allenai/Olmo-3-7B-Instruct` | Olmo-3 (Apache-2.0) | 7.30B | Non-think | `A, A+, B, C, D` | 7B fully-open within-family non-think vs `X5b` |
+| `X5b` | `allenai/Olmo-3-7B-Think` | Olmo-3 (Apache-2.0) | 7.30B | Think | `A, A+, B, C, D` | 7B fully-open within-family think vs `X5a` & `Qwen3-8B` |
+| `X6` | `Qwen/Qwen2.5-Coder-7B-Instruct` | Qwen2.5-Coder (Apache-2.0) | 7.62B | Non-think | `A, A+, B, C, D` | Code-specialized non-reasoning prior-leakage test |
+| `X7` | `deepseek-ai/DeepSeek-R1-Distill-Llama-8B` | Llama-3 / R1 (MIT) | 8.03B | Think | `A, A+, B, C, D` | Llama-3 architecture reasoning control vs `Qwen3-8B` |
+| `X8` | `ibm-granite/granite-3.3-8b-instruct` | Granite-3.3 (Apache-2.0) | 8.17B | Think | `A, A+, B, C, D` | 8B-class cross-family reasoning control |
+| `X9a` | `microsoft/phi-4` | Phi-4 (MIT) | 14.66B | Non-think | `A, A+, B, C, D` | 14B within-family non-think vs `X9b` & `Qwen3-14B` |
+| `X9b` | `microsoft/Phi-4-reasoning-plus` | Phi-4 (MIT) | 14.66B | Think | `A, A+, B, C, D` | 14B within-family reasoning vs `X9a` & `Qwen3-14B` |
+
+- **Inference settings:** Native BF16 via local vLLM OpenAI-compatible server on the L40S (continuous batching across concurrent workers; HuggingFace + PEFT fallback for LoRA adapter arms if needed), `max_new_tokens=8192` for reasoning arms / `4096` for non-reasoning arms, `max_seq_length=10240`, `temperature=0.0` (non-reasoning) or `0.6, top_p=0.95, top_k=20` (reasoning), `seed=42`, `CUDA_DEVICE_ORDER=PCI_BUS_ID`, 1-sample `probe_reasoning_format()` preflight on every new model family, and resumable JSONL checkpointing with `server_model` / `prompt_sha256_by_tier` / `manifest_sha256` recorded on every run.
 - **Pod discipline:** Never auto-terminate the pod before pulling all `completions.jsonl`, `summary.json`, and `report.md` artifacts locally and verifying SHA-256 + row counts.
 
-### Phase B — Larger Cloud GPU (≥80 GB VRAM, e.g. H100 / H200 / A100-80GB) Planned Follow-Up
+### Phase B — Larger Cloud GPU (≥80 GB VRAM, e.g. RTX PRO 6000 96 GB / A100 SXM 80 GB / H100 NVL 94 GB) Planned Follow-Up
 
-- **Target:** **`qwen4-35b-a3b`** in native **BF16** (35B MoE exceeds 48 GB VRAM in unquantized BF16 + 10k KV cache, so it is explicitly excluded from the 48 GB L40S Phase A run and scheduled on a larger ≥80 GB card afterward).
+- **Primary target:** **`qwen4-35b-a3b`** in native **BF16** (35B MoE exceeds 48 GB VRAM in unquantized BF16 + 10k KV cache, so it is explicitly excluded from the 48 GB L40S Phase A run and scheduled on a larger ≥80 GB card afterward).
+- **Optional cross-family ≥30B ungated targets (budget-permitting):** `allenai/Olmo-3-32B-Think` (32.2B BF16, Apache-2.0) and `Qwen/Qwen3-Coder-30B-A3B-Instruct` (30.5B MoE BF16, Apache-2.0).
 - **Tiers:** Full `A, A+, B, C, D` (`1,250` instances) on `lmbench-v1.2` with exact HuggingFace checkpoint ID and BF16 precision provenance logged in `run_meta` (replacing the earlier local quantized llama.cpp server probe with an unquantized, fully provenance-pinned BF16 evaluation).
 - **Optional extension (budget-permitting):** 16k-token Tier-D budget ablation on `qwen4-35b-a3b` (8k vs 16k `max_new_tokens`) to test whether removing thinking-budget exhaustion recovers the −9.2 pp Tier-D drop.
 
