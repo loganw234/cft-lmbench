@@ -34,7 +34,7 @@ from typing import Any
 from ..authority import CFT_FP256_COMMIT, CFT_FP256_PYTHON_TREE, LANGUAGES, load_authority
 from ..benchmark.suite import SUITE_VERSION, build_benchmark_v1
 from ..extract import extract_program
-from ..tiers import ALL_TIER_IDS
+from ..tiers import ALL_TIER_IDS, build_seeded_tier_spec
 from .friction import analyze_model_friction
 from .stats import FAILURE_BUCKETS, classify_row_bucket, holm_bonferroni, summarize_records
 
@@ -77,22 +77,24 @@ def _init_worker(cft_fp256_dir: str | None) -> None:
     _WORKER_TASKS = {t.task_id: t for t in build_benchmark_v1()}
 
 
-def _detect_run_reasoning_format(jsonl_path: Path) -> str:
-    """Read `reasoning_format` from sibling `summary.json['meta']` if present (R2-06)."""
+def _detect_run_meta(jsonl_path: Path) -> tuple[str, int | None]:
+    """Read `reasoning_format` and optional `bijection_seed` from sibling `summary.json['meta']`."""
     sib = jsonl_path.parent / "summary.json"
     if sib.is_file():
         try:
             meta = json.loads(sib.read_text(encoding="utf-8")).get("meta") or {}
             rf = meta.get("reasoning_format")
-            if isinstance(rf, str) and rf.strip():
-                return rf.strip()
+            rf_out = rf.strip() if isinstance(rf, str) and rf.strip() else "auto"
+            bs = meta.get("bijection_seed")
+            bs_out = int(bs) if bs is not None else None
+            return rf_out, bs_out
         except Exception:
             pass
-    return "auto"
+    return "auto", None
 
 
-def _score_chunk(payload: tuple[list[dict[str, Any]], bool, str]) -> list[dict[str, Any]]:
-    rows, hold_v1_0_prompt_changed, reasoning_format = payload
+def _score_chunk(payload: tuple[list[dict[str, Any]], bool, str, int | None]) -> list[dict[str, Any]]:
+    rows, hold_v1_0_prompt_changed, reasoning_format, bijection_seed = payload
     assert _WORKER_AUTH is not None and _WORKER_TASKS is not None
     out: list[dict[str, Any]] = []
     for row in rows:
@@ -123,10 +125,15 @@ def _score_chunk(payload: tuple[list[dict[str, Any]], bool, str]) -> list[dict[s
             continue
 
         task = _WORKER_TASKS[tid]
+        t_arg = (
+            build_seeded_tier_spec(tier, task.language, seed=bijection_seed)
+            if (bijection_seed is not None and tier in ("B", "C"))
+            else tier
+        )
         v = task.score(
             _WORKER_AUTH,
             str(row.get("content") or ""),
-            tier=tier,
+            tier=t_arg,
             reasoning_format=reasoning_format,
             reasoning_text=row.get("reasoning_content") or row.get("reasoning"),
             finish_reason=row.get("finish_reason"),
@@ -340,10 +347,13 @@ def analyze_runs(
     """Rescore all given runs in parallel and build mechanistic + friction reports."""
     loaded_runs: list[tuple[str, Path, list[dict[str, Any]]]] = []
     run_formats: dict[str, str] = {}
+    run_seeds: dict[str, int | None] = {}
     for label, path in run_specs:
         rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         loaded_runs.append((label, path, rows))
-        run_formats[label] = _detect_run_reasoning_format(path)
+        rf, bs = _detect_run_meta(path)
+        run_formats[label] = rf
+        run_seeds[label] = bs
 
     rescored_by_label: dict[str, list[dict[str, Any]]] = {}
     fp256_arg = str(cft_fp256_dir) if cft_fp256_dir else None
@@ -352,7 +362,7 @@ def analyze_runs(
         _init_worker(fp256_arg)
         for label, _, rows in loaded_runs:
             rescored_by_label[label] = _score_chunk(
-                (rows, hold_v1_0_prompt_changed, run_formats[label])
+                (rows, hold_v1_0_prompt_changed, run_formats[label], run_seeds[label])
             )
     else:
         with ProcessPoolExecutor(
@@ -360,9 +370,10 @@ def analyze_runs(
         ) as ex:
             for label, _, rows in loaded_runs:
                 rf = run_formats[label]
+                bs = run_seeds[label]
                 chunk_size = max(16, (len(rows) + workers * 2 - 1) // (workers * 2))
                 chunks = [
-                    (rows[i : i + chunk_size], hold_v1_0_prompt_changed, rf)
+                    (rows[i : i + chunk_size], hold_v1_0_prompt_changed, rf, bs)
                     for i in range(0, len(rows), chunk_size)
                 ]
                 rescored_rows: list[dict[str, Any]] = []

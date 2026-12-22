@@ -19,7 +19,7 @@ if [ -z "$PYTHON" ]; then
 fi
 
 PROFILE="audit"
-VERSION="1.3.0"
+VERSION="1.3.1"
 OUT_BASE="/root/cft-llm-work/ro-crate"
 EXTRA_ARGS=()
 

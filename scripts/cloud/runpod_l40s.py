@@ -228,8 +228,8 @@ def main(argv: list[str] | None = None) -> int:
     p_cr.add_argument("--image", default=DEFAULT_IMAGE)
     p_cr.add_argument("--volume-gb", type=int, default=140)
     p_cr.add_argument("--container-disk-gb", type=int, default=50)
-    p_cr.add_argument("--min-vcpu", type=int, default=8)
-    p_cr.add_argument("--min-ram-gb", type=int, default=48)
+    p_cr.add_argument("--min-vcpu", type=int, default=4)
+    p_cr.add_argument("--min-ram-gb", type=int, default=24)
     p_cr.add_argument("--datacenter", default=None)
     p_cr.add_argument("--ssh-pubkey", default=None, help="Path to SSH public key (.pub)")
 

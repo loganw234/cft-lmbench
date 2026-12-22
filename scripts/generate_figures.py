@@ -69,16 +69,21 @@ def _setup_style() -> None:
     })
 
 
-def load_summaries(results_dir: Path) -> list[dict]:
+def load_summaries(results_dir: Path, *, include_prefix: str | None = None, exclude_prefix: str | None = None) -> list[dict]:
     summaries: list[dict] = []
     if not results_dir.is_dir():
         return summaries
     for p in sorted(results_dir.glob("*/summary.json")):
+        dname = p.parent.name
+        if include_prefix and not dname.startswith(include_prefix):
+            continue
+        if exclude_prefix and dname.startswith(exclude_prefix):
+            continue
         data = json.loads(p.read_text(encoding="utf-8"))
         # Skip single-tier control directories (e.g. v1_2_aplus_*, v1_3_aplus_*) that do not span A..D.
         if not set(TIERS).issubset(set(data.get("tiers", {}).keys())):
             continue
-        data["_run_dir"] = p.parent.name
+        data["_run_dir"] = dname
         summaries.append(data)
     # Sort by Tier A pass rate descending so legends read cleanly top-to-bottom.
     summaries.sort(
@@ -86,6 +91,21 @@ def load_summaries(results_dir: Path) -> list[dict]:
         reverse=True,
     )
     return summaries
+
+
+def load_phase_a_all(results_dir: Path) -> dict[str, dict]:
+    """Load all lmbench-v1.3 Phase A arm summaries keyed by canonical `model` label (including A9)."""
+    out: dict[str, dict] = {}
+    if not results_dir.is_dir():
+        return out
+    for p in sorted(results_dir.glob("v1_3_*/summary.json")):
+        dname = p.parent.name
+        if dname.startswith("v1_3_aplus_"):
+            continue
+        data = json.loads(p.read_text(encoding="utf-8"))
+        data["_run_dir"] = dname
+        out[str(data["model"])] = data
+    return out
 
 
 def _suite_tag(summaries: list[dict]) -> str:
@@ -433,15 +453,10 @@ def plot_mechanistic_friction_and_slips(
     out_path: Path,
 ) -> None:
     """3-panel mechanistic figure: Tier-D decomposition, single-op slip pairs, and Tier B/C self-catch."""
-    fig, (ax1, ax2, ax3) = plt.subplots(
-        1, 3, figsize=(17.6, 5.6), gridspec_kw={"width_ratios": [1.18, 0.94, 1.16]}
-    )
-
     models_m = mech_data.get("models", {})
     models_f = friction_data.get("models", {})
     scoring_ver = str(mech_data.get("scoring_version") or "lmbench-v1.2")
     total_rows = int(mech_data.get("total_rows_analyzed") or 0)
-
     # Dynamic canonical model ordering (zero hardcoded model aliases, A3-09 / A4-01)
     td_order = sorted(
         [
@@ -453,6 +468,17 @@ def plot_mechanistic_friction_and_slips(
         key=lambda m: models_m[m]["tier_d_prior_decomposition"].get("passed", 0)
         / max(1, models_m[m]["tier_d_prior_decomposition"].get("n", 1)),
         reverse=True,
+    )
+    sc_count = sum(
+        1
+        for fdata in models_f.values()
+        if fdata.get("tiers", {}).get("B", {}).get("behavioral", {}).get("canonical_self_catch_rate") is not None
+        or fdata.get("tiers", {}).get("C", {}).get("behavioral", {}).get("canonical_self_catch_rate") is not None
+    )
+    max_rows = max(len(td_order), sc_count, 6)
+    fig_h = max(5.6, 0.37 * max_rows + 2.3) if max_rows > 8 else 5.6
+    fig, (ax1, ax2, ax3) = plt.subplots(
+        1, 3, figsize=(18.4 if max_rows > 8 else 17.6, fig_h), gridspec_kw={"width_ratios": [1.22, 0.92, 1.18]}
     )
 
     y1 = np.arange(len(td_order))
@@ -495,38 +521,40 @@ def plot_mechanistic_friction_and_slips(
             td = models_m[m]["tier_d_prior_decomposition"]
             comb = int(td.get("combined_prior_attributed", 0))
             prior_width = stacks["Pure Prior Leak"][idx] + stacks["Single-Op Slip"][idx]
-            if comb >= 15 and prior_width >= 10.0:
+            if comb >= 15 and prior_width >= (14.0 if max_rows > 8 else 10.0):
                 pct = 100.0 * td.get("combined_share_of_failures", 0.0)
+                lbl_txt = f"{comb} ({pct:.0f}%)" if max_rows > 8 else f"{comb}\n({pct:.0f}% fail)"
                 ax1.text(
                     stacks["Passed"][idx] + prior_width / 2.0,
                     idx,
-                    f"{comb}\n({pct:.0f}% fail)",
+                    lbl_txt,
                     ha="center",
                     va="center",
-                    fontsize=7.5,
+                    fontsize=6.9 if max_rows > 8 else 7.5,
                     color="#ffffff",
                     fontweight="bold",
                 )
-            elif stacks["Truncated Think"][idx] >= 12.0:
+            elif stacks["Truncated Think"][idx] >= (16.0 if max_rows > 8 else 12.0):
                 trunc = int(models_m[m]["failure_buckets_by_tier"]["D"].get("truncated_thinking", 0))
                 pct_t = 100.0 * trunc / max(1, int(td.get("failed", 1)))
+                lbl_txt = f"{trunc} ({pct_t:.0f}%)" if max_rows > 8 else f"{trunc}\n({pct_t:.0f}% fail)"
                 ax1.text(
                     stacks["Passed"][idx] + prior_width + stacks["Truncated Think"][idx] / 2.0,
                     idx,
-                    f"{trunc}\n({pct_t:.0f}% fail)",
+                    lbl_txt,
                     ha="center",
                     va="center",
-                    fontsize=7.3,
+                    fontsize=6.8 if max_rows > 8 else 7.3,
                     color="#ffffff",
                     fontweight="bold",
                 )
 
         ax1.set_yticks(y1)
-        ax1.set_yticklabels(td_order, fontsize=8.8)
+        ax1.set_yticklabels(td_order, fontsize=8.4 if max_rows > 8 else 8.8)
         ax1.invert_yaxis()
         ax1.legend(
             loc="upper center",
-            bbox_to_anchor=(0.5, -0.17),
+            bbox_to_anchor=(0.5, -0.075 if max_rows > 8 else -0.17),
             ncol=3,
             fontsize=7.6,
             columnspacing=0.8,
@@ -614,19 +642,19 @@ def plot_mechanistic_friction_and_slips(
 
         for bar, val in zip(b_bars, sc_b):
             if np.isfinite(val):
-                ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=8.0, color="#1b4965", fontweight="bold")
+                ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=7.2 if max_rows > 8 else 8.0, color="#1b4965", fontweight="bold")
         for bar, val in zip(c_bars, sc_c):
             if np.isfinite(val):
-                ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=8.0, color="#005f8c", fontweight="bold")
+                ax3.text(val + 1.2, bar.get_y() + bar.get_height() / 2.0, f"{val:.1f}%", va="center", fontsize=7.2 if max_rows > 8 else 8.0, color="#005f8c", fontweight="bold")
 
         if "qwen3-1.7b-cft-grpo" in sc_order:
             g_idx = sc_order.index("qwen3-1.7b-cft-grpo")
             ax3.axhspan(g_idx - 0.45, g_idx + 0.45, color="#fef2f2", zorder=0)
 
         ax3.set_yticks(y3)
-        ax3.set_yticklabels(sc_order, fontsize=8.8)
+        ax3.set_yticklabels(sc_order, fontsize=8.4 if max_rows > 8 else 8.8)
         ax3.invert_yaxis()
-        ax3.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, fontsize=8.2)
+        ax3.legend(loc="upper center", bbox_to_anchor=(0.5, -0.075 if max_rows > 8 else -0.17), ncol=2, fontsize=8.2)
     else:
         ax3.text(0.5, 0.5, "No Tier B/C traces", ha="center", va="center", transform=ax3.transAxes)
     ax3.set_xlim(0, 118)
@@ -639,7 +667,458 @@ def plot_mechanistic_friction_and_slips(
         fontweight="bold",
         y=0.98,
     )
-    fig.subplots_adjust(left=0.11, right=0.985, top=0.86, bottom=0.23, wspace=0.62)
+    if max_rows > 8:
+        fig.subplots_adjust(left=0.125, right=0.985, top=0.92, bottom=0.12, wspace=0.58)
+    else:
+        fig.subplots_adjust(left=0.11, right=0.985, top=0.86, bottom=0.23, wspace=0.62)
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def _tier_pct(s: dict, tier: str, lang: str | None = None) -> tuple[float, float, float]:
+    tinfo = s.get("tiers", {}).get(tier, {})
+    blk = tinfo.get("by_language", {}).get(lang, {}) if lang else tinfo.get("overall", {})
+    if not blk or not blk.get("n"):
+        return np.nan, 0.0, 0.0
+    p = 100.0 * float(blk["pass_rate"])
+    lo = 100.0 * float(blk.get("ci95_lo", blk["pass_rate"]))
+    hi = 100.0 * float(blk.get("ci95_hi", blk["pass_rate"]))
+    return p, max(0.0, p - lo), max(0.0, hi - p)
+
+
+def plot_phase_a_specialization_rigidity(
+    arms: dict[str, dict],
+    fric_data: dict | None,
+    out_path: Path,
+) -> None:
+    """3-panel H3 + H5 figure: Qwen3-4B & 1.7B specialization curves + A+ vs D frontier."""
+    fig, (ax1, ax2, ax3) = plt.subplots(
+        1, 3, figsize=(17.6, 5.9), gridspec_kw={"width_ratios": [1.18, 1.05, 1.05]}
+    )
+    tiers = ("A", "A+", "B", "C", "D")
+    x = np.arange(len(tiers))
+
+    styles_4b = [
+        ("qwen3-4b-base",        "4B Base (unspecialized)", "#1b4965", "o", "-",  2.7),
+        ("qwen3-4b-cft-sft",     "4B + SFT",                "#c84b31", "s", "-",  2.0),
+        ("qwen3-4b-cft-grpo",    "4B + GRPO v1",            "#d97706", "^", "--", 2.0),
+        ("qwen3-4b-cft-grpo-v2", "4B + SFT→GRPO v2",        "#2d6a4f", "D", "-",  2.2),
+        ("qwen3-4b-cft-star",    "4B + STaR",               "#7b2cbf", "v", "-.", 2.0),
+    ]
+    for key, label, col, mk, ls, lw in styles_4b:
+        if key not in arms:
+            continue
+        ys, lo, hi = zip(*[_tier_pct(arms[key], t) for t in tiers])
+        ax1.errorbar(
+            x, ys, yerr=[lo, hi], color=col, marker=mk, ls=ls, lw=lw, ms=6.2,
+            capsize=3.0, capthick=1.0, label=label, zorder=4 if key.endswith("base") else 3,
+        )
+    # Overlay A9 (bijection seed=101) invariance control directly on B & C
+    if "qwen3-4b-seed101" in arms:
+        s101 = arms["qwen3-4b-seed101"]
+        xb = [tiers.index("B"), tiers.index("C")]
+        yb = [_tier_pct(s101, "B")[0], _tier_pct(s101, "C")[0]]
+        ax1.scatter(
+            xb, yb, marker="*", s=180, color="#0ea5e9", edgecolor="#0f172a", lw=1.0,
+            zorder=6, label="4B Base (seed=101 control: C Δ=0.0 pp)",
+        )
+    ax1.annotate(
+        "Canonical lift\n(+13 to +16.4 pp)",
+        xy=(1, 74.4), xytext=(1.35, 86.0),
+        arrowprops={"arrowstyle": "->", "color": "#7b2cbf", "lw": 1.3},
+        fontsize=8.3, fontweight="bold", color="#581c87",
+        bbox={"boxstyle": "round,pad=0.25", "fc": "#faf5ff", "ec": "#c084fc", "lw": 0.8},
+    )
+    ax1.annotate(
+        "Rigidity crash\n(−25 to −32 pp;\n4.4×–5.6× leaks)",
+        xy=(4, 24.4), xytext=(2.25, 8.0),
+        arrowprops={"arrowstyle": "->", "color": "#c84b31", "lw": 1.3},
+        fontsize=8.3, fontweight="bold", color="#991b1b",
+        bbox={"boxstyle": "round,pad=0.25", "fc": "#fef2f2", "ec": "#f87171", "lw": 0.8},
+    )
+    ax1.set_title("A. Qwen3-4B: Canonical Gain vs. Shift Rigidity")
+    ax1.set_ylabel("Pass@1 (%)")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([_tier_label(t) for t in tiers], fontsize=8.4)
+    ax1.set_ylim(-2, 102)
+    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2, fontsize=8.0)
+
+    styles_17b = [
+        ("qwen3-1.7b-base",        "1.7B Base",          "#1b4965", "o", "-",  2.5),
+        ("qwen3-1.7b-cft-sft",     "1.7B + SFT",         "#c84b31", "s", "-",  2.0),
+        ("qwen3-1.7b-cft-grpo",    "1.7B + GRPO v1",     "#d97706", "^", "--", 2.0),
+        ("qwen3-1.7b-cft-grpo-v2", "1.7B + SFT→GRPO v2", "#2d6a4f", "D", "-",  2.1),
+        ("qwen3-1.7b-cft-star",    "1.7B + STaR",        "#7b2cbf", "v", "-.", 2.0),
+    ]
+    for key, label, col, mk, ls, lw in styles_17b:
+        if key not in arms:
+            continue
+        ys, lo, hi = zip(*[_tier_pct(arms[key], t) for t in tiers])
+        ax2.errorbar(
+            x, ys, yerr=[lo, hi], color=col, marker=mk, ls=ls, lw=lw, ms=5.8,
+            capsize=2.8, capthick=0.9, label=label,
+        )
+    ax2.annotate(
+        "C collapses to 4–6%\n(D leaks 29 → 60–72)",
+        xy=(3, 4.5), xytext=(1.55, 29.0),
+        arrowprops={"arrowstyle": "->", "color": "#b45309", "lw": 1.2},
+        fontsize=8.2, fontweight="bold", color="#92400e",
+        bbox={"boxstyle": "round,pad=0.25", "fc": "#fffbeb", "ec": "#fbbf24", "lw": 0.8},
+    )
+    ax2.set_title("B. Qwen3-1.7B: Specialization Below Threshold")
+    ax2.set_xticks(x)
+    ax2.set_xticklabels([_tier_label(t) for t in tiers], fontsize=8.4)
+    ax2.set_ylim(-2, 102)
+    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2, fontsize=8.0)
+
+    # Panel C: Pareto Trade-Off (Tier A+ vs Tier D) for 4B + 1.7B + Reference Base Models
+    pareto_specs = [
+        ("qwen3-14b-base",        "Qwen3-14B",      "#0f766e", "P", 110, (-12, -16), False),
+        ("qwen3-8b-base",         "Qwen3-8B",       "#0284c7", "P", 105, (9, -3),    False),
+        ("qwen3-4b-base",         "4B Base",        "#1b4965", "o", 120, (-62, 10),  False),
+        ("qwen3-4b-cft-grpo-v2",  "4B GRPO v2",     "#2d6a4f", "D", 105, (10, 10),   False),
+        ("qwen3-4b-cft-sft",      "4B SFT",         "#c84b31", "s", 100, (-66, 12),  True),
+        ("qwen3-4b-cft-grpo",     "4B GRPO v1",     "#d97706", "^", 105, (-78, -22), True),
+        ("qwen3-4b-cft-star",     "4B STaR",        "#7b2cbf", "v", 105, (10, -16),  False),
+        ("qwen3-1.7b-base",       "1.7B Base",      "#64748b", "o", 75,  (7, 4),     False),
+        ("qwen3-1.7b-cft-grpo-v2","1.7B GRPO v2",   "#94a3b8", "D", 75,  (7, 4),     False),
+    ]
+    ax3.plot([0, 100], [0, 100], ls=":", color="#94a3b8", lw=1.2, label="Zero rigidity (D = A+)")
+    base4 = arms.get("qwen3-4b-base")
+    if base4:
+        bx, by = _tier_pct(base4, "A+")[0], _tier_pct(base4, "D")[0]
+        for k in ("qwen3-4b-cft-sft", "qwen3-4b-cft-grpo", "qwen3-4b-cft-grpo-v2", "qwen3-4b-cft-star"):
+            if k in arms:
+                tx, ty = _tier_pct(arms[k], "A+")[0], _tier_pct(arms[k], "D")[0]
+                ax3.annotate(
+                    "", xy=(tx, ty), xytext=(bx, by),
+                    arrowprops={"arrowstyle": "->", "color": "#cbd5e1", "lw": 1.3, "shrinkA": 7, "shrinkB": 7},
+                )
+    for key, lbl, col, mk, sz, offs, leader in pareto_specs:
+        if key not in arms:
+            continue
+        px, py = _tier_pct(arms[key], "A+")[0], _tier_pct(arms[key], "D")[0]
+        d_leaks = arms[key].get("tiers", {}).get("D", {}).get("overall", {}).get("prior_leakage_count", 0)
+        ax3.scatter([px], [py], color=col, marker=mk, s=sz, edgecolor="#ffffff", lw=0.9, zorder=5)
+        tag = f"{lbl}\n({d_leaks} leaks)" if key.startswith("qwen3-4b") else lbl
+        ap = {"arrowstyle": "-", "color": col, "lw": 0.9, "alpha": 0.75} if leader else None
+        ax3.annotate(
+            tag, xy=(px, py), xytext=offs, textcoords="offset points",
+            fontsize=7.6, fontweight="bold" if "4B" in lbl else "normal", color=col,
+            arrowprops=ap,
+        )
+    ax3.set_title("C. Specialization–Rigidity Frontier (A+ vs. D)")
+    ax3.set_xlabel("Canonical Tier A+ Pass@1 (%)")
+    ax3.set_ylabel("Permuted Tier D Pass@1 (%)")
+    ax3.set_xlim(10, 98)
+    ax3.set_ylim(-4, 96)
+    ax3.legend(loc="upper left", fontsize=8.0)
+
+    fig.suptitle(
+        "The Specialization–Rigidity Law (H3) & Bijection-Seed Control (H5) — Phase A Native BF16 (N = 250/tier)",
+        fontsize=13.2, fontweight="bold", y=0.98,
+    )
+    fig.subplots_adjust(left=0.05, right=0.985, top=0.86, bottom=0.26, wspace=0.18)
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def plot_phase_a_scaling_and_compute_pairs(arms: dict[str, dict], out_path: Path) -> None:
+    """2-panel H4 + Causal Test-Time Compute figure across 5 matched family pairs."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.8, 6.0), gridspec_kw={"width_ratios": [1.02, 1.18]})
+
+    # Panel A: Qwen3 0.6B -> 14B scaling ladder
+    ladder = [
+        (0.6,  "qwen3-0.6b-base"),
+        (1.7,  "qwen3-1.7b-base"),
+        (4.0,  "qwen3-4b-base"),
+        (8.0,  "qwen3-8b-base"),
+        (14.0, "qwen3-14b-base"),
+    ]
+    present = [(sz, k) for sz, k in ladder if k in arms]
+    xs = [sz for sz, _ in present]
+    tier_styles = [
+        ("A",  "Tier A (canonical)",     "#1b4965", "o", "-"),
+        ("A+", "Tier A+ (canon+table)",  "#0077b6", "s", "--"),
+        ("B",  "Tier B (opaque-names)",  "#2d6a4f", "^", "-"),
+        ("C",  "Tier C (opaque-tokens)", "#d97706", "D", "-"),
+        ("D",  "Tier D (permuted)",      "#c84b31", "v", "-"),
+    ]
+    for t, lbl, col, mk, ls in tier_styles:
+        ys, lo, hi = zip(*[_tier_pct(arms[k], t) for _, k in present])
+        ax1.errorbar(
+            xs, ys, yerr=[lo, hi], color=col, marker=mk, ls=ls, lw=2.2, ms=6.5,
+            capsize=3.0, label=lbl,
+        )
+    ax1.axvspan(1.7, 4.0, color="#fef3c7", alpha=0.45, zorder=0)
+    ax1.text(
+        2.6, 86.0, "Sharp 1.7B → 4B\nphase transition\n(C: +51.6 pp,\n D: +50.8 pp)",
+        ha="center", va="center", fontsize=8.3, fontweight="bold", color="#92400e",
+        bbox={"boxstyle": "round,pad=0.28", "fc": "#fffbeb", "ec": "#f59e0b", "lw": 0.9},
+    )
+    ax1.set_xscale("log")
+    ax1.set_xticks(xs)
+    ax1.set_xticklabels([f"{s:g}B" for s in xs])
+    ax1.minorticks_off()
+    ax1.set_xlabel("Model Parameter Scale (Log Scale, Qwen3 Native BF16)")
+    ax1.set_ylabel("Pass@1 (%)")
+    ax1.set_ylim(-3, 103)
+    ax1.set_title("A. Qwen3 Scaling Ladder (0.6B → 14B, H4)")
+    ax1.legend(loc="lower right", fontsize=8.3)
+
+    # Panel B: Causal Test-Time Compute Pairs (Think ON minus Think OFF / Instruct)
+    pairs = [
+        ("Granite-3.3\n(2B)",        "granite-3.3-2b-nothink", "granite-3.3-2b-think"),
+        ("Phi-4-mini\n(3.8B)",       "phi4-mini-instruct",     "phi4-mini-reasoning"),
+        ("OLMo-3\n(7B)",             "olmo3-7b-instruct",      "olmo3-7b-think"),
+        ("Qwen3\n(8B, same ckpt)",   "qwen3-8b-nothink",       "qwen3-8b-base"),
+        ("Phi-4\n(14.7B)",           "phi4-14b",               "phi4-reasoning-plus"),
+    ]
+    valid_pairs = [(lbl, off_k, on_k) for lbl, off_k, on_k in pairs if off_k in arms and on_k in arms]
+    xp = np.arange(len(valid_pairs))
+    bw = 0.25
+    d_tiers = [("A", "Δ Tier A (canonical)", "#1b4965"), ("C", "Δ Tier C (opaque-tokens)", "#d97706"), ("D", "Δ Tier D (permuted)", "#c84b31")]
+    ax2.axhline(0.0, color="#334155", lw=1.1)
+    for ti, (t, lbl, col) in enumerate(d_tiers):
+        deltas = [_tier_pct(arms[on_k], t)[0] - _tier_pct(arms[off_k], t)[0] for _, off_k, on_k in valid_pairs]
+        offs = (ti - 1) * bw
+        bars = ax2.bar(xp + offs, deltas, width=bw * 0.92, color=col, alpha=0.9, label=lbl, edgecolor="#ffffff", lw=0.6)
+        for b, val in zip(bars, deltas):
+            va = "bottom" if val >= 0 else "top"
+            pad = 1.2 if val >= 0 else -1.4
+            ax2.text(
+                b.get_x() + b.get_width() / 2.0, val + pad, f"{val:+.1f}",
+                ha="center", va=va, fontsize=7.6, fontweight="bold", color=col,
+            )
+    # Annotate Tier-D pure prior leakage collapse above each large pair (distinguish overthinking truncation!)
+    for pi, (lbl, off_k, on_k) in enumerate(valid_pairs):
+        dov_off = arms[off_k]["tiers"]["D"]["overall"]
+        dov_on = arms[on_k]["tiers"]["D"]["overall"]
+        l_off = dov_off.get("prior_leakage_count", 0)
+        l_on = dov_on.get("prior_leakage_count", 0)
+        tt_on = dov_on.get("truncated_thinking_count", 0)
+        n_on = max(1, dov_on.get("n", 250))
+        d_delta = _tier_pct(arms[on_k], "D")[0] - _tier_pct(arms[off_k], "D")[0]
+        if l_off >= 20:
+            top_y = max(
+                _tier_pct(arms[on_k], t)[0] - _tier_pct(arms[off_k], t)[0]
+                for t in ("A", "C", "D")
+            )
+            if d_delta < 0 and tt_on / n_on >= 0.35:
+                txt = f"Overthinking!\n{100.0 * tt_on / n_on:.0f}% trunc\n(leaks {l_off}→{l_on})"
+                tcol, fc, ec = "#92400e", "#fffbeb", "#f59e0b"
+            else:
+                txt = f"D leaks:\n{l_off} → {l_on}"
+                tcol, fc, ec = "#166534", "#f0fdf4", "#4ade80"
+            ax2.text(
+                pi, max(top_y + 7.5, 14.0),
+                txt,
+                ha="center", va="bottom", fontsize=7.6, fontweight="bold", color=tcol,
+                bbox={"boxstyle": "round,pad=0.22", "fc": fc, "ec": ec, "lw": 0.8},
+            )
+    ax2.set_xticks(xp)
+    ax2.set_xticklabels([p[0] for p in valid_pairs], fontsize=8.8)
+    ax2.set_ylabel("Pass@1 Gain from Test-Time Thinking (pp)")
+    ax2.set_ylim(-20, 74)
+    ax2.set_title("B. Matched Thinking Gains Across 4 Families (Scale × Compute)")
+    ax2.legend(loc="upper left", fontsize=8.3)
+
+    fig.suptitle(
+        "Scale Phase Transitions & Cross-Family Test-Time Compute Causal Pairs (Phase A Native BF16)",
+        fontsize=13.2, fontweight="bold", y=0.98,
+    )
+    fig.subplots_adjust(left=0.055, right=0.985, top=0.87, bottom=0.14, wspace=0.16)
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def plot_phase_a_cross_family_leaderboard(
+    arms: dict[str, dict],
+    mech_data: dict | None,
+    out_path: Path,
+) -> None:
+    """Full 27-arm sorted heatmap (A, A+, B, C, D) paired with Tier-D outcome decomposition."""
+    full_arms = [
+        s for s in arms.values()
+        if set(("A", "A+", "B", "C", "D")).issubset(set(s.get("tiers", {}).keys()))
+    ]
+    tiers = ("A", "A+", "B", "C", "D")
+    full_arms.sort(
+        key=lambda s: float(np.mean([_tier_pct(s, t)[0] for t in tiers])),
+        reverse=True,
+    )
+    n_arms = len(full_arms)
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(16.6, max(8.5, 0.41 * n_arms + 1.8)),
+        gridspec_kw={"width_ratios": [1.05, 1.25]},
+        sharey=True,
+    )
+
+    mat = np.zeros((n_arms, len(tiers)))
+    labels = []
+    for i, s in enumerate(full_arms):
+        labels.append(s["model"])
+        for j, t in enumerate(tiers):
+            mat[i, j] = _tier_pct(s, t)[0]
+
+    im = ax1.imshow(mat, cmap="YlGnBu", vmin=0, vmax=100, aspect="auto")
+    ax1.set_xticks(np.arange(len(tiers)))
+    ax1.set_xticklabels([f"Tier {t}" for t in tiers], fontsize=9.5, fontweight="bold")
+    ax1.set_yticks(np.arange(n_arms))
+    ax1.set_yticklabels(labels, fontsize=8.9)
+    ax1.grid(False)
+    for i in range(n_arms):
+        for j in range(len(tiers)):
+            val = mat[i, j]
+            col = "#ffffff" if val >= 58.0 else "#0f172a"
+            ax1.text(j, i, f"{val:.1f}%", ha="center", va="center", fontsize=8.3, fontweight="bold", color=col)
+    ax1.set_title("A. 5-Tier Pass@1 Matrix (Sorted by 5-Tier Mean)")
+
+    # Right panel: Tier-D 6-bucket decomposition
+    seg_defs = [
+        ("Passed",          "#2d6a4f"),
+        ("Pure Prior Leak", "#c84b31"),
+        ("Single-Op Slip",  "#f59e0b"),
+        ("Truncated Think", "#7c3aed"),
+        ("Truncated Out",   "#c084fc"),
+        ("Other Failure",   "#94a3b8"),
+    ]
+    mech_models = (mech_data or {}).get("models", {})
+    stacks = {k: np.zeros(n_arms) for k, _ in seg_defs}
+    for i, s in enumerate(full_arms):
+        m = s["model"]
+        if m in mech_models and "D" in mech_models[m].get("failure_buckets_by_tier", {}):
+            b = mech_models[m]["failure_buckets_by_tier"]["D"]
+            n_tot = float(sum(b.values()) or 1)
+            passed = b.get("passed", 0)
+            pure = b.get("pure_prior_leakage", 0)
+            slip = b.get("partial_prior_slip", 0)
+            tt = b.get("truncated_thinking", 0)
+            to = b.get("truncated_output", 0)
+            oth = max(0, int(n_tot) - passed - pure - slip - tt - to)
+        else:
+            ov = s["tiers"]["D"]["overall"]
+            n_tot = float(ov.get("n") or 1)
+            passed = ov.get("passed", 0)
+            pure = ov.get("prior_leakage_count", 0)
+            slip = ov.get("prior_slip_count", 0)
+            tt = ov.get("truncated_thinking_count", 0)
+            to = ov.get("truncated_output_count", 0)
+            oth = max(0, int(n_tot) - passed - pure - slip - tt - to)
+        stacks["Passed"][i] = 100.0 * passed / n_tot
+        stacks["Pure Prior Leak"][i] = 100.0 * pure / n_tot
+        stacks["Single-Op Slip"][i] = 100.0 * slip / n_tot
+        stacks["Truncated Think"][i] = 100.0 * tt / n_tot
+        stacks["Truncated Out"][i] = 100.0 * to / n_tot
+        stacks["Other Failure"][i] = 100.0 * oth / n_tot
+
+    y = np.arange(n_arms)
+    left = np.zeros(n_arms)
+    for lbl, col in seg_defs:
+        vals = stacks[lbl]
+        ax2.barh(y, vals, left=left, height=0.72, color=col, edgecolor="#ffffff", lw=0.5, label=lbl)
+        for i, v in enumerate(vals):
+            if v >= 9.0 and lbl in ("Passed", "Pure Prior Leak", "Truncated Think"):
+                ax2.text(
+                    left[i] + v / 2.0, i, f"{v:.0f}%",
+                    ha="center", va="center", fontsize=7.5, fontweight="bold", color="#ffffff",
+                )
+        left += vals
+    ax2.set_xlim(0, 100)
+    ax2.set_xlabel("Share of Tier-D Tasks (%, N = 250)")
+    ax2.set_title("B. Tier-D (Permuted) Outcome & Failure-Mode Decomposition")
+    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.06), ncol=3, fontsize=8.4)
+    ax2.grid(axis="y", visible=False)
+
+    fig.suptitle(
+        f"cft-lmbench Phase A Complete Cross-Family Leaderboard ({n_arms} Full-Suite Arms, Native BF16, lmbench-v1.3)",
+        fontsize=13.5, fontweight="bold", y=0.985,
+    )
+    fig.subplots_adjust(left=0.16, right=0.985, top=0.935, bottom=0.095, wspace=0.06)
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def plot_phase_a_opaque_cfta_and_languages(arms: dict[str, dict], out_path: Path) -> None:
+    """2-panel surprise figure: 3-family Opaque-.cfta Boost + Declarative-vs-Assembly language split."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.6, 6.0), gridspec_kw={"width_ratios": [1.08, 1.12]})
+    tiers = ("A", "B", "C", "D")
+    x = np.arange(len(tiers))
+
+    cfta_models = [
+        ("qwen3-14b-base",      "Qwen3-14B",           "#0f766e", "o", "-",  2.3),
+        ("phi4-reasoning-plus", "Phi-4-reasoning-plus","#7b2cbf", "D", "-",  2.3),
+        ("qwen3-8b-base",       "Qwen3-8B (boost!)",   "#c84b31", "s", "-",  2.6),
+        ("qwen3-4b-base",       "Qwen3-4B (boost!)",   "#d97706", "^", "-",  2.4),
+        ("olmo3-7b-think",      "OLMo-3-7B-Think (boost!)", "#0077b6", "P", "-", 2.3),
+        ("phi4-14b",            "Phi-4 14B (no-think)","#64748b", "s", "--", 1.8),
+        ("r1-distill-llama-8b", "r1-distill-llama-8b (boost!)", "#2d6a4f", "v", "-", 2.2),
+        ("qwen3-8b-nothink",    "Qwen3-8B (no-think)", "#94a3b8", "o", ":",  1.8),
+    ]
+    for key, lbl, col, mk, ls, lw in cfta_models:
+        if key not in arms:
+            continue
+        ys = [_tier_pct(arms[key], t, lang="cfta")[0] for t in tiers]
+        ax1.plot(x, ys, color=col, marker=mk, ls=ls, lw=lw, ms=6.2, label=lbl)
+    ax1.annotate(
+        "Qwen3-8B .cfta:\n51.2% → 63.2% (+12 pp)",
+        xy=(1, 63.2), xytext=(1.05, 86.0),
+        arrowprops={"arrowstyle": "->", "color": "#c84b31", "lw": 1.3},
+        fontsize=8.2, fontweight="bold", color="#991b1b",
+        bbox={"boxstyle": "round,pad=0.25", "fc": "#fef2f2", "ec": "#f87171", "lw": 0.8},
+    )
+    ax1.annotate(
+        "3 families rise on\nopaque .cfta (A→B):\nQwen3, OLMo-3, Llama-8B",
+        xy=(1, 24.0), xytext=(1.22, 27.5),
+        arrowprops={"arrowstyle": "->", "color": "#0077b6", "lw": 1.2},
+        fontsize=7.9, fontweight="bold", color="#0c4a6e",
+        bbox={"boxstyle": "round,pad=0.24", "fc": "#f0f9ff", "ec": "#38bdf8", "lw": 0.8},
+    )
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([_tier_label(t) for t in tiers], fontsize=8.6)
+    ax1.set_ylabel(".cfta Assembly Pass@1 (%, N = 125)")
+    ax1.set_ylim(-2, 98)
+    ax1.set_title("A. Assembly (.cfta) Across Shift Tiers: The Opaque Boost")
+    ax1.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, fontsize=8.0)
+
+    # Panel B: Paired .cftl vs .cfta on Tier A vs Tier D for flagship Think vs No-Think pairs
+    compare_models = [
+        ("qwen3-14b-base",      "Qwen3-14B\n(Think)"),
+        ("qwen3-8b-base",       "Qwen3-8B\n(Think)"),
+        ("qwen3-8b-nothink",    "Qwen3-8B\n(No-Think)"),
+        ("phi4-reasoning-plus", "Phi-4-reas+\n(Think)"),
+        ("phi4-14b",            "Phi-4 14B\n(No-Think)"),
+        ("olmo3-7b-think",      "OLMo-3-7B\n(Think)"),
+        ("olmo3-7b-instruct",   "OLMo-3-7B\n(No-Think)"),
+    ]
+    present_cmp = [(k, lbl) for k, lbl in compare_models if k in arms]
+    xc = np.arange(len(present_cmp))
+    bw = 0.20
+    series = [
+        ("A", "cftl", "Tier A .cftl", "#1b4965", ""),
+        ("D", "cftl", "Tier D .cftl", "#60a5fa", ""),
+        ("A", "cfta", "Tier A .cfta", "#c84b31", "//"),
+        ("D", "cfta", "Tier D .cfta", "#f59e0b", "//"),
+    ]
+    for si, (t, lang, lbl, col, hatch) in enumerate(series):
+        vals = [_tier_pct(arms[k], t, lang=lang)[0] for k, _ in present_cmp]
+        offs = (si - 1.5) * bw
+        ax2.bar(
+            xc + offs, vals, width=bw * 0.92, color=col, hatch=hatch,
+            edgecolor="#ffffff", lw=0.6, label=lbl,
+        )
+    ax2.set_xticks(xc)
+    ax2.set_xticklabels([lbl for _, lbl in present_cmp], fontsize=8.2)
+    ax2.set_ylabel("Pass@1 (%, N = 125 per language)")
+    ax2.set_ylim(0, 108)
+    ax2.set_title("B. Declarative (.cftl) vs. Assembly (.cfta): Tier A vs. Tier D")
+    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2, fontsize=8.2)
+
+    fig.suptitle(
+        "Language Asymmetry & Cross-Family Opaque-Mnemonic Assembly Relief (Phase A Native BF16)",
+        fontsize=13.2, fontweight="bold", y=0.98,
+    )
+    fig.subplots_adjust(left=0.055, right=0.985, top=0.87, bottom=0.25, wspace=0.16)
     fig.savefig(out_path)
     plt.close(fig)
 
@@ -650,6 +1129,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-dir", default="docs/figures")
     ap.add_argument("--mechanistic-json", default="docs/mechanistic_diagnostics.json")
     ap.add_argument("--friction-json", default="docs/reasoning_friction.json")
+    ap.add_argument("--phase-a-mechanistic-json", default="docs/phase_a_mechanistic_diagnostics.json")
+    ap.add_argument("--phase-a-friction-json", default="docs/phase_a_reasoning_friction.json")
     args = ap.parse_args(argv)
 
     root = Path(__file__).resolve().parents[1]
@@ -657,18 +1138,25 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = (root / args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    summaries = load_summaries(res_dir)
-    if not summaries:
+    # Keep the archived v1.0 baseline figures focused on v1_1k_* when Phase A v1_3_* runs are present.
+    phase_a_arms = load_phase_a_all(res_dir)
+    if phase_a_arms:
+        summaries = load_summaries(res_dir, include_prefix="v1_1k_")
+    else:
+        summaries = load_summaries(res_dir)
+    if not summaries and not phase_a_arms:
         print(f"ERROR: no summary.json files found under {res_dir}", file=sys.stderr)
         return 1
 
     _setup_style()
-    plot_tier_profiles(summaries, out_dir / "tier_profiles.png")
-    plot_difficulty_heatmaps(summaries, out_dir / "difficulty_heatmap.png")
-    plot_tier_d_trap_and_tokens(summaries, out_dir / "tier_d_prior_trap.png")
-    plot_family_breakdown(summaries, out_dir / "family_breakdown.png")
+    n_figs = 0
+    if summaries:
+        plot_tier_profiles(summaries, out_dir / "tier_profiles.png")
+        plot_difficulty_heatmaps(summaries, out_dir / "difficulty_heatmap.png")
+        plot_tier_d_trap_and_tokens(summaries, out_dir / "tier_d_prior_trap.png")
+        plot_family_breakdown(summaries, out_dir / "family_breakdown.png")
+        n_figs += 4
 
-    n_figs = 4
     mech_p = (root / args.mechanistic_json).resolve()
     fric_p = (root / args.friction_json).resolve()
     if mech_p.is_file() and fric_p.is_file():
@@ -677,9 +1165,33 @@ def main(argv: list[str] | None = None) -> int:
             json.loads(fric_p.read_text(encoding="utf-8")),
             out_dir / "mechanistic_friction_and_slips.png",
         )
-        n_figs = 5
+        n_figs += 1
 
-    print(f"Generated {n_figs} figures in {out_dir} from {len(summaries)} model(s): {[s['model'] for s in summaries]}")
+    if phase_a_arms:
+        pa_mech_p = (root / args.phase_a_mechanistic_json).resolve()
+        pa_fric_p = (root / args.phase_a_friction_json).resolve()
+        pa_mech = json.loads(pa_mech_p.read_text(encoding="utf-8")) if pa_mech_p.is_file() else None
+        pa_fric = json.loads(pa_fric_p.read_text(encoding="utf-8")) if pa_fric_p.is_file() else None
+
+        plot_phase_a_specialization_rigidity(phase_a_arms, pa_fric, out_dir / "phase_a_specialization_rigidity.png")
+        plot_phase_a_scaling_and_compute_pairs(phase_a_arms, out_dir / "phase_a_scaling_and_compute_pairs.png")
+        plot_phase_a_cross_family_leaderboard(phase_a_arms, pa_mech, out_dir / "phase_a_cross_family_leaderboard.png")
+        plot_phase_a_opaque_cfta_and_languages(phase_a_arms, out_dir / "phase_a_opaque_cfta_and_languages.png")
+        n_figs += 4
+
+        if pa_mech is not None and pa_fric is not None:
+            # Render the 3-panel mechanistic summary across all 28 Phase A arms (tall figure for 27 arms)
+            plot_mechanistic_friction_and_slips(
+                pa_mech,
+                pa_fric,
+                out_dir / "phase_a_mechanistic_diagnostics.png",
+            )
+            n_figs += 1
+
+    print(
+        f"Generated {n_figs} figures in {out_dir} "
+        f"(legacy={len(summaries)}, phase_a={len(phase_a_arms)})"
+    )
     return 0
 
 

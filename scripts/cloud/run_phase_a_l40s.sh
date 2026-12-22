@@ -76,12 +76,12 @@ echo "=== [preflight] Checking GPU, vLLM, transformers >= 4.57.1, and pinned aut
 python3 -u -c '
 import importlib.metadata, torch, transformers, vllm
 from packaging.version import Version
-from cft_lmbench.authority import load_authority
+from cft_lmbench.authority import CFT_FP256_PYTHON_TREE, load_authority
 tv = transformers.__version__
 print(f"gpu={torch.cuda.get_device_name(0)} vram_gb={torch.cuda.get_device_properties(0).total_memory/1e9:.1f} vllm={vllm.__version__} transformers={tv}")
 assert Version(tv) >= Version("4.57.1"), f"transformers {tv} < 4.57.1 (needed for Olmo3ForCausalLM & SmolLM3ForCausalLM)"
 auth = load_authority()
-print(f"authority OK: commit={auth.commit[:12]} tree={auth.python_tree[:12]}")
+print(f"authority OK: commit={auth.commit[:12]} tree={CFT_FP256_PYTHON_TREE[:12]}")
 '
 
 want_arm() {
@@ -175,6 +175,36 @@ maybe_clean_cache() {
   if [[ "$CLEAN_HF_CACHE" == "1" ]]; then
     local slug="models--${repo//\//--}"
     rm -rf "$HF_HOME/hub/$slug" || true
+    # huggingface_hub >= 2.8 stores weights in a shared content-addressed
+    # $HF_HOME/hub/blobs/<xx>/<sha256> store; prune unreferenced blobs after
+    # removing the repo symlink directory so disk actually frees up.
+    python3 - "$HF_HOME/hub" <<'PY' || true
+import os, pathlib, sys
+hub = pathlib.Path(sys.argv[1])
+blobs_dir = hub / "blobs"
+if not blobs_dir.is_dir():
+    sys.exit(0)
+referenced = set()
+for root, _, files in os.walk(hub):
+    p = pathlib.Path(root)
+    if p == blobs_dir or blobs_dir in p.parents:
+        continue
+    for name in files:
+        fp = p / name
+        if fp.is_symlink():
+            referenced.add(fp.resolve())
+for root, _, files in os.walk(blobs_dir):
+    for name in files:
+        if name.startswith("."):
+            continue
+        fp = pathlib.Path(root) / name
+        if fp.resolve() not in referenced:
+            fp.unlink(missing_ok=True)
+for root, _, _ in os.walk(blobs_dir, topdown=False):
+    p = pathlib.Path(root)
+    if p != blobs_dir and not any(p.iterdir()):
+        p.rmdir()
+PY
   fi
 }
 
@@ -296,19 +326,20 @@ if any_wanted X1; then
   maybe_clean_cache "allenai/OLMo-2-0425-1B-Instruct"
 fi
 
-# X2a, X2b: IBM Granite-3.3-2B-Instruct (R2-02: --system-mode user-prefix required for thinking=True!)
+# X2a, X2b: IBM Granite-3.3-2B-Instruct (R2-02: --system-mode user-prefix required for thinking=True!;
+# omit --expect-reasoning because Granite-3.3 does not prefill <think> and 2B occasionally skips it stochastically)
 if any_wanted X2a X2b; then
   start_vllm "granite33_2b" "ibm-granite/granite-3.3-2b-instruct" 12288
-  run_arm X2a "granite-3.3-2b-think"   "ibm-granite/granite-3.3-2b-instruct" --tiers "$TIERS" --system-mode user-prefix --max-tokens 8192 --temperature 0.6 --think-format xml-think --expect-reasoning --workers 16 --timeout 600 --extra-body '{"top_p": 0.95, "top_k": 20, "chat_template_kwargs": {"thinking": true}}'
+  run_arm X2a "granite-3.3-2b-think"   "ibm-granite/granite-3.3-2b-instruct" --tiers "$TIERS" --system-mode user-prefix --max-tokens 8192 --temperature 0.6 --think-format xml-think --workers 16 --timeout 600 --extra-body '{"top_p": 0.95, "top_k": 20, "chat_template_kwargs": {"thinking": true}}'
   run_arm X2b "granite-3.3-2b-nothink" "ibm-granite/granite-3.3-2b-instruct" --tiers "$TIERS" --system-mode user-prefix --max-tokens 4096 --temperature 0.0 --think-format none --workers 24 --timeout 300 --extra-body '{"repetition_penalty": 1.0, "chat_template_kwargs": {"thinking": false}}'
   stop_vllm
   maybe_clean_cache "ibm-granite/granite-3.3-2b-instruct"
 fi
 
-# X3: HuggingFace SmolLM3-3B (R2-07: pinned smollm3_fixed.jinja!)
+# X3: HuggingFace SmolLM3-3B (R2-07: pinned smollm3_fixed.jinja + --system-mode user-prefix so SmolLM3 retains its trained <think> instruction!)
 if any_wanted X3; then
   start_vllm "smollm3_3b" "HuggingFaceTB/SmolLM3-3B" 12288 --chat-template "$REPO_ROOT/scripts/templates/smollm3_fixed.jinja"
-  run_arm X3 "smollm3-3b-think" "HuggingFaceTB/SmolLM3-3B" --tiers "$TIERS" --max-tokens 8192 --temperature 0.6 --think-format xml-think --expect-reasoning --workers 16 --timeout 600 --extra-body '{"top_p": 0.95, "top_k": 20, "chat_template_kwargs": {"enable_thinking": true}}'
+  run_arm X3 "smollm3-3b-think" "HuggingFaceTB/SmolLM3-3B" --tiers "$TIERS" --system-mode user-prefix --max-tokens 8192 --temperature 0.6 --think-format xml-think --expect-reasoning --workers 16 --timeout 600 --extra-body '{"top_p": 0.95, "top_k": 20, "chat_template_kwargs": {"enable_thinking": true}}'
   stop_vllm
   maybe_clean_cache "HuggingFaceTB/SmolLM3-3B"
 fi
@@ -364,7 +395,7 @@ fi
 # X8: IBM Granite-3.3-8B-Instruct (R2-02: --system-mode user-prefix + thinking=True!)
 if any_wanted X8; then
   start_vllm "granite33_8b" "ibm-granite/granite-3.3-8b-instruct" 12288
-  run_arm X8 "granite-3.3-8b-think" "ibm-granite/granite-3.3-8b-instruct" --tiers "$TIERS" --system-mode user-prefix --max-tokens 8192 --temperature 0.6 --think-format xml-think --expect-reasoning --workers 12 --timeout 600 --extra-body '{"top_p": 0.95, "top_k": 20, "chat_template_kwargs": {"thinking": true}}'
+  run_arm X8 "granite-3.3-8b-think" "ibm-granite/granite-3.3-8b-instruct" --tiers "$TIERS" --system-mode user-prefix --max-tokens 8192 --temperature 0.6 --think-format xml-think --workers 12 --timeout 600 --extra-body '{"top_p": 0.95, "top_k": 20, "chat_template_kwargs": {"thinking": true}}'
   stop_vllm
   maybe_clean_cache "ibm-granite/granite-3.3-8b-instruct"
 fi

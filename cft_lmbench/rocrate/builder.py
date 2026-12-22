@@ -86,6 +86,11 @@ FIGURES_META: tuple[tuple[str, str], ...] = (
     ("family_breakdown.png", "Task Family & Language (.cftl vs .cfta) Breakdown"),
     ("difficulty_heatmap.png", "Per-Difficulty & Per-Tier Accuracy Heatmap"),
     ("mechanistic_friction_and_slips.png", "Tier-D Single-Op Prior Slips, Compute Tax & In-Trace Self-Catch"),
+    ("phase_a_specialization_rigidity.png", "Phase A (H3/H5): Specialization-Rigidity Law & Bijection-Seed Control"),
+    ("phase_a_scaling_and_compute_pairs.png", "Phase A (H4/H6): Qwen3 Scaling Ladder & Cross-Family Test-Time Compute Pairs"),
+    ("phase_a_cross_family_leaderboard.png", "Phase A: Complete 27-Arm Cross-Family Leaderboard & Tier-D Decomposition"),
+    ("phase_a_opaque_cfta_and_languages.png", "Phase A: Language Asymmetry & Cross-Family Opaque-.cfta Assembly Relief"),
+    ("phase_a_mechanistic_diagnostics.png", "Phase A (34,250 Rows): Tier-D Prior Trap, Single-Op Slips & Self-Catch"),
 )
 
 # Official RO-Crate 1.2 JSON-LD context vendored for 100% offline validation:
@@ -731,6 +736,9 @@ def _build_rocrate_metadata(
         ("source/cft-lmbench/docs/aplus_control_deepseek.json", "File", "DeepSeek Tier A+ (canonical-table) Control Analysis JSON", "Paired A / A+ / B / C / D McNemar, Holm-Bonferroni, and compute-tax controls on deepseek-chat and deepseek-reasoner.", "application/json", None),
         ("source/cft-lmbench/docs/reasoning_friction.json", "File", "Reasoning Friction & Calibration Analysis JSON", "Paired bootstrap compute-tax ratios, fail-vs-pass calibration, and Tier B/C self-catch rates.", "application/json", None),
         ("source/cft-lmbench/docs/mechanistic_diagnostics.json", "File", "Tier-D Single-Op Slips & Failure-Bucket Diagnostics JSON", "Pure prior leakage vs single-operator prior slips and authority-verified 11-bucket failure breakdown.", "application/json", None),
+        ("source/cft-lmbench/docs/phase_a_mechanistic_diagnostics.json", "File", "Phase A 28-Arm Mechanistic Diagnostics JSON (34,250 Completions)", "Full 28-arm Phase A (lmbench-v1.3) 0-flip offline CPU replay: exact Wilson/McNemar/Holm stats, 11-bucket failures, and 338 single-op prior slips.", "application/json", None),
+        ("source/cft-lmbench/docs/phase_a_reasoning_friction.json", "File", "Phase A 28-Arm Reasoning Friction & Affect JSON (34,250 Completions)", "Full 28-arm Phase A paired bootstrap compute-tax ratios, B/C canonical self-catch rates, and exploratory discourse affect/backtracking diagnostics.", "application/json", None),
+        ("source/cft-lmbench/results/phase_a_l40s_SHA256SUMS.txt", "File", "Phase A Raw Artifact SHA-256 Checksums (84 Files / 34,250 Rows)", "Cryptographic SHA-256 manifest verifying all 28 Phase A completions.jsonl, summary.json, and report.md files pulled from RunPod L40S.", "text/plain", None),
     ]
     for fig_name, fig_desc in FIGURES_META:
         source_files_spec.append(

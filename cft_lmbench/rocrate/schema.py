@@ -8,7 +8,7 @@ RO_CRATE_VERSION = "1.2"
 RO_CRATE_SPEC_URI = "https://w3id.org/ro/crate/1.2"
 RO_CRATE_CONTEXT = "https://w3id.org/ro/crate/1.2/context"
 
-DEFAULT_CRATE_VERSION = "1.3.0"
+DEFAULT_CRATE_VERSION = "1.3.1"
 DEFAULT_AUTHOR_NAME = "Logan W."
 DEFAULT_AUTHOR_ORCID = "https://orcid.org/0009-0004-5019-6491"
 DEFAULT_AUTHOR_EMAILS: tuple[str, ...] = (
@@ -16,9 +16,9 @@ DEFAULT_AUTHOR_EMAILS: tuple[str, ...] = (
     "logan@improperaperture.com",
 )
 DEFAULT_REPO_URL = "https://github.com/loganw234/cft-lmbench"
-DEFAULT_RELEASE_TAG = "v1.3.0"
+DEFAULT_RELEASE_TAG = "v1.3.1"
 DEFAULT_RELEASE_BASE_URL = (
-    "https://github.com/loganw234/cft-lmbench/releases/download/v1.3.0"
+    "https://github.com/loganw234/cft-lmbench/releases/download/v1.3.1"
 )
 CFT_FP256_REPO_URL = "https://github.com/loganw234/cft-fp256"
 CFT_LLM_REPO_URL = "https://github.com/loganw234/cft-llm"

@@ -63,6 +63,70 @@ Every single task in the frozen manifest (`cft_lmbench/benchmark/benchmark_lmben
 
 `cft_lmbench/extract.py` ships a depth-aware, case-insensitive, multi-format fixpoint registry covering 7 auto-detected reasoning formats (`<think>`, `<thought>`, `<reasoning>`, `<|begin_of_thought|>`, `<|think|>`, `[THINK]`, Harmony channels) plus explicit `xml-think-prefilled` (for prompt-prefilled `<think>` templates like `Olmo-3-7B-Think` and `DeepSeek-R1-Distill-Llama-8B`), empty `<think>\n\n</think>` non-think echo stripping, optional `<response>...</response>` envelope unwrapping (Granite-3.3), and structured API `reasoning_content` + `finish_reason`. Unrecognized reasoning wrappers (e.g. `<scratchpad>`, `[thought]`) are refused loudly with `unknown-reasoning-format`, empty fences are refused with `no-code-block`, `finish_reason="length"` fails closed even after closed fences (`truncated-output` when thinking closed, `truncated-thinking` when unclosed/empty), and `probe_reasoning_format(..., expect_reasoning=...)` runs longest-prompt preflight validation on call #1.
 
+## Phase A complete results (`lmbench-v1.3`, 28 arms · 34,250 native BF16 completions)
+
+Executed cleanly on a single RunPod Secure Cloud **48 GB NVIDIA L40S** (`vllm 0.35.0`, `transformers 5.25.1`, `torch 2.14.0+cu130`, raw inline serving with `--generation-config auto`, `results/v1_3_*/`, SHA-256 verified **84/84 `OK`** in [`results/phase_a_l40s_SHA256SUMS.txt`](results/phase_a_l40s_SHA256SUMS.txt)). Full 16-core offline CPU replay across all **34,250** completions ([`docs/phase_a_mechanistic_diagnostics.json`](docs/phase_a_mechanistic_diagnostics.json), [`docs/phase_a_reasoning_friction.json`](docs/phase_a_reasoning_friction.json)) confirmed **`0` `pass → fail` and `0` `fail → pass` flips**.
+
+### Track A-I — Qwen3 scaling ladder, `cft-llm` specialization (`H3`), compute ablation & seed control (`15 / 15`)
+
+| Arm | Model | Tier A | Tier A+ | Tier B | Tier C | Tier D | D `pure_leak` / `slip` / `truncT` | B / C Self-Catch |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `A0` | **`qwen3-0.6b-base`** | 3.6% (9/250) | 5.2% (13/250) | 1.6% (4/250) | 0.0% (0/250) | 0.8% (2/250) | `9 / 2 / 5` | 82.3% / 70.6% |
+| `A1` | **`qwen3-1.7b-base`** | 17.2% (43/250) | 20.4% (51/250) | 14.4% (36/250) | 6.0% (15/250) | 2.0% (5/250) | `29 / 11 / 47` | 89.7% / 82.3% |
+| `A2` | **`qwen3-1.7b-cft-sft`** | 36.8% (92/250) | 43.6% (109/250) | 16.0% (40/250) | 4.0% (10/250) | 8.0% (20/250) | `69 / 19 / 13` | 44.1% / 42.1% |
+| `A3a` | **`qwen3-1.7b-cft-grpo`** | 40.4% (101/250) | 45.6% (114/250) | 21.6% (54/250) | 6.0% (15/250) | 8.8% (22/250) | `65 / 16 / 26` | 50.0% / 45.5% |
+| `A3b` | **`qwen3-1.7b-cft-grpo-v2`** | 42.0% (105/250) | 45.6% (114/250) | 19.2% (48/250) | 4.0% (10/250) | 7.2% (18/250) | `72 / 15 / 17` | 45.5% / 52.3% |
+| `A4` | **`qwen3-1.7b-cft-star`** | 33.6% (84/250) | 41.2% (103/250) | 13.6% (34/250) | 4.0% (10/250) | 7.2% (18/250) | `60 / 13 / 26` | 44.4% / 45.5% |
+| `A5` | **`qwen3-4b-base`** | 58.8% (147/250) | 58.0% (145/250) | 62.0% (155/250) | 57.6% (144/250) | 52.8% (132/250) | `13 / 14 / 12` | **100.0%** / 99.2% |
+| `A9` | **`qwen3-4b-seed101`** *(H5)* | — | — | 64.4% (161/250) | **57.6%** (144/250) | — | — | **100.0%** / 99.1% |
+| `A6a` | **`qwen3-4b-cft-sft`** | 62.4% (156/250) | 72.0% (180/250) | 54.4% (136/250) | 35.6% (89/250) | 24.4% (61/250) | `61 / 33 / 13` | 92.6% / 88.5% |
+| `A6b` | **`qwen3-4b-cft-grpo`** | 60.8% (152/250) | 70.8% (177/250) | 51.6% (129/250) | 34.4% (86/250) | 23.6% (59/250) | `59 / 27 / 23` | 93.3% / 87.3% |
+| `A6c` | **`qwen3-4b-cft-grpo-v2`** | 64.0% (160/250) | 73.2% (183/250) | 55.2% (138/250) | 39.6% (99/250) | 27.6% (69/250) | `57 / 29 / 15` | 93.3% / 90.6% |
+| `A6d` | **`qwen3-4b-cft-star`** | 62.8% (157/250) | **74.4%** (186/250) | 51.2% (128/250) | 37.2% (93/250) | 20.4% (51/250) | `73 / 21 / 21` | 88.2% / 89.5% |
+| `A7` | **`qwen3-8b-base`** | 74.0% (185/250) | 70.0% (175/250) | 80.4% (201/250) | 75.6% (189/250) | 55.2% (138/250) | `9 / 18 / 13` | **100.0%** / 99.6% |
+| `A7b` | **`qwen3-8b-nothink`** | 50.8% (127/250) | 52.0% (130/250) | 31.2% (78/250) | 20.0% (50/250) | 7.2% (18/250) | `80 / 24 / 0` | *no `<think>`* |
+| `A8` | **`qwen3-14b-base`** | **89.6%** (224/250) | **88.4%** (221/250) | **86.4%** (216/250) | **83.6%** (209/250) | **85.6%** (214/250) | `4 / 3 / 8` | **100.0%** / **100.0%** |
+
+### Track A-II — 100% ungated cross-family & matched-compute controls (`H6`, `13 / 13`)
+
+| Arm | Model | Size / Mode | Tier A | Tier A+ | Tier B | Tier C | Tier D | D `pure_leak` / `slip` / `truncT` | B / C Self-Catch |
+| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `X1` | **`olmo2-1b-instruct`** | 1B no-think | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | `0 / 0 / 0` | *no `<think>`* |
+| `X2a` | **`granite-3.3-2b-think`** | 2B think | 4.8% | 3.2% | 2.0% | 0.0% | 1.2% | `5 / 2 / 0` | 66.2% / 50.4% |
+| `X2b` | **`granite-3.3-2b-nothink`** | 2B no-think | 5.2% | 3.6% | 0.8% | 0.4% | 0.8% | `8 / 4 / 0` | *no `<think>`* |
+| `X3` | **`smollm3-3b-think`** | 3B think | 14.4% | 10.8% | 6.4% | 1.6% | 8.0% | `3 / 4 / 74` | 96.9% / 86.8% |
+| `X4a` | **`phi4-mini-instruct`** | 3.8B no-think | 15.2% | 17.6% | 6.4% | 2.0% | 3.6% | `26 / 6 / 0` | *no `<think>`* |
+| `X4b` | **`phi4-mini-reasoning`** | 3.8B math-think | 3.6% | 2.8% | 4.0% | 0.0% | 0.0% | `2 / 3 / 114` | 93.0% / 55.9% |
+| `X5a` | **`olmo3-7b-instruct`** | 7B no-think | 16.8% | 17.2% | 2.8% | 0.0% | 0.4% | `38 / 0 / 0` | *no `<think>`* |
+| `X5b` | **`olmo3-7b-think`** | 7B think | 47.6% | 49.2% | 48.8% | 41.2% | 32.8% | `7 / 16 / 79` | **100.0%** / **100.0%** |
+| `X6` | **`qwen2.5-coder-7b-instruct`** | 7B no-think | 46.8% | 50.0% | 36.0% | 25.6% | 8.0% | `89 / 17 / 0` | *no `<think>`* |
+| `X7` | **`r1-distill-llama-8b`** | 8B distill-think | 31.2% | 28.4% | 28.0% | 10.8% | 6.0% | `49 / 10 / 10` | 98.3% / 89.3% |
+| `X8` | **`granite-3.3-8b-think`** | 8B think | 30.8% | 29.2% | 7.6% | 5.2% | 8.8% | `23 / 4 / 0` | 98.6% / 90.3% |
+| `X9a` | **`phi4-14b`** | 14.7B no-think | 58.0% | 59.2% | 41.2% | 33.2% | 24.8% | `50 / 26 / 0` | *no `<think>`* |
+| `X9b` | **`phi4-reasoning-plus`** | 14.7B think | **64.8%** | **70.4%** | **62.4%** | **58.8%** | **61.6%** | **`0 / 1 / 69`** | **100.0%** / **100.0%** |
+
+### Headline Phase A findings (`H3`–`H6`) & reasoning-friction / frustration signatures
+
+1. **The Specialization–Rigidity Law (`H3`) replicates cleanly at both `1.7B` and `4B`:** Post-training `Qwen3-4B` on canonical CFT lifts Tier `A+` by **`+12.8` to `+16.4 pp`** (`58.0% → 70.8%–74.4%`, with `4B STaR` beating unspecialized `Qwen3-8B` `70.0%`), yet **crashes Tier C by `−18.0` to `−23.2 pp`** (`57.6% → 34.4%–39.6%`) and **cuts Tier D in half (`52.8% → 20.4%–27.6%`)**, multiplying Tier-D pure prior leakage **4.4×–5.6× (`13 → 57..73`)**, inflating paired `C/A` compute tax from `1.25×` to `1.92×–2.19×`, and collapsing B/C self-catch from `100.0%/99.2%` to `87.3%–93.3%` (`42.1%–52.3%` at `1.7B`). Two-stage `SFT→GRPO v2` (`A6c`) recovers `+4.0 pp` C and `+3.2 pp` D over SFT alone while lifting canonical accuracy; `A9` (`--bijection-seed 101`, `H5`) matches `A5` at **`57.6%` vs `57.6%` (`0.0 pp`)** on Tier C.
+2. **Triple cross-family test-time compute replication & small-scale overthinking reversal (`H4`, `H6`):** Across three distinct families (`7B–14.7B`), adding `<think>` produces massive opaque/adversarial gains and collapses Tier-D pure prior leakage: `Qwen3-8B` (`C +55.6 pp`, `D +48.0 pp`, leaks `80 → 9`), `OLMo-3-7B` (`C +41.2 pp`, `D +32.4 pp`, leaks `38 → 7`), and `Phi-4-14B` (`C +25.6 pp`, `D +36.8 pp`, leaks **`50 → 0`** with `69/96 = 72%` of remaining D failures purely `truncated-thinking`). Conversely, at `3.8B`, narrow math-distilled `Phi-4-mini-reasoning` exhausts its 8k budget (`114/250 = 46%` D truncations) and scores *below* non-reasoning `Phi-4-mini-instruct` on every tier (`15.2% → 3.6%` A, `3.6% → 0.0%` D).
+3. **Cross-family opaque-`.cfta` relief & `338` single-op slips:** Three independent families (`Qwen3-4B/8B`, `OLMo-3-7B-Think`, `r1-distill-llama-8b`) score *higher* on `.cfta` assembly under opaque Tiers B/C than canonical Tier A (`Qwen3-8B`: `51.2% A → 63.2% B/C`), suggesting opaque opcodes neutralize negative x86/ARM transfer. Across all 34,250 completions, offline replay uncovers **338** single-op partial prior slips (`sin↔cos`: 82, `rk4↔euler`: 48, `exp↔log`: 35, `min↔max`: 34, `add↔sub`: 22, `abs↔neg`: 21, `rdn↔rup`: 21, `<↔>`: 20, plus 55 across 10 pairs).
+4. **Distinct `<think>` frustration & metacognitive profiles under Tier-D semantic swaps ([`docs/phase_a_reasoning_friction.json`](docs/phase_a_reasoning_friction.json)):**
+   - *Spiraling high-affect distress:* `phi4-mini-reasoning` (`43.6% → 64.8%` explicit affect `A→D`, `48.3` backtracks/trace, `492` `"confusing"`, literal *"This is very frustrating."*), `olmo3-7b-think` (`30.8% → 54.8%` affect, **`64.1` backtracks/trace**, `66` `"oh no/ugh"`), and `smollm3-3b-think` (`13.2% → 44.0%`, `36.4` backtracks).
+   - *Tier-D shock spike in unspecialized Qwen3:* low affect on canonical/opaque tiers (`5.3%–13.2%`), spiking **4×–8×** specifically on adversarial Tier D (`4B`: `46.8%`, `8B`: `52.0%`, `14B`: `42.4%`), with higher scale staying calmer (`14B` `23.9` vs `8B` `34.3` backtracks).
+   - *Calm surgical table-checking (`phi4-reasoning-plus`):* keeps affect low (`5.2% → 12.4%`, `0` `"oh no/ugh"`) while re-checking the Tier-D permutation table **`19.74` times/trace** (`spec_echo`, ~10× `Qwen3-14B`'s `2.10`) with `308` `"be careful / don't confuse"` reminders — yielding **`0` pure prior leaks**.
+   - *Universal "confident blindness" in specialized `cft-llm` adapters:* canonical post-training crushes Tier-D affect **5.6×–9.8×** at `4B` (`46.8% → 4.8%–8.4%`, backtracks `24.7 → 2.9–4.9`) and **16×–∞** at `1.7B` (`26.4% → 0.0%–1.6%`, backtracks `17.2 → 1.9–2.4`) across all 4 methods (`SFT`, `GRPO v1`, `GRPO v2`, `STaR`) — models stop questioning the swapped spec and emit `57–73` pure prior leaks.
+   - *Robotic zero-affect planning (`granite-3.3-{2b,8b}-think`):* **`0.0% → 0.0% → 0.0%`** explicit affect and `0.0–0.1` backtracks/trace across all tiers — terse outlines that avoid overthinking but collapse on Tiers C/D (`5.2% / 8.8%` at 8B).
+
+![Phase A Specialization-Rigidity Law (H3) & Seed Control (H5)](docs/figures/phase_a_specialization_rigidity.png)
+
+![Phase A Scaling Ladder (H4) & Cross-Family Causal Test-Time Compute Pairs](docs/figures/phase_a_scaling_and_compute_pairs.png)
+
+![Phase A Complete 27-Arm Cross-Family Leaderboard](docs/figures/phase_a_cross_family_leaderboard.png)
+
+![Phase A Language Asymmetry & Cross-Family Opaque-.cfta Relief](docs/figures/phase_a_opaque_cfta_and_languages.png)
+
+![Phase A Mechanistic Prior-Interference Diagnostics (34,250 Rows)](docs/figures/phase_a_mechanistic_diagnostics.png)
+
 ## Completed 1,000-instance (`250 × 4 tiers`) results — `lmbench-v1` (archived baseline)
 
 *Historical `lmbench-v1.0` transcripts and summaries under `results/v1_1k_*/` are preserved immutably without rewriting archived files (note: 7 extreme `v1.0` McNemar p-values in archived `results/v1_1k_*/summary.json` display `0.0` due to pre-v1.1 `round(p, 6)` truncation; exact full-precision + Holm-Bonferroni p-values appear in [`docs/mechanistic_diagnostics.json`](docs/mechanistic_diagnostics.json)).*
@@ -139,7 +203,7 @@ across all **5,672** archived completions (exact 0-mismatch parity with [`docs/v
 1. **Single-operator slips uncover 61 additional Tier-D prior failures (`add <-> sub`: 9, `rdn <-> rup`: 9, `sin <-> cos`: 9, `min <-> max`: 6, `rk4 <-> euler`: 6, `recip_seed <-> rsqrt_seed`: 4, plus 18 across 10 pairs including 1 `ambiguous` multi-rescuer):** on `deepseek-chat`, pure leakage + single-op slips explain **65.2% (`73/112`)** of all Tier-D failures (**90.9%** on `.cftl`); even `deepseek-reasoner` incurs `3/12` (`25.0%`) single-op slips on Tier-D `.cfta`.
 2. **Domain specialization collapses in-trace canonical self-catch:** whenever an unspecialized base model references a forbidden technical/code canonical token inside `<think>` on Tiers B/C and emits a code block, it avoids leaking that canonical token `85.0%–100.0%` of the time (`qwen3-1.7b-base`: `90.0%` / `85.0%`). After canonical CFT SFT+GRPO specialization, `qwen3-1.7b-cft-grpo` drops to **`49.2%` (`92/187`, Tier B)** and **`34.4%` (`43/125`, Tier C)** while paying a **2.76×** paired `C/A` compute tax (`3.65×` on `.cftl`, `2.00×` on `.cfta`).
 
-*Regenerate all 5 figures directly from `results/*/summary.json` + `docs/mechanistic_diagnostics.json` + `docs/reasoning_friction.json` with `python scripts/generate_figures.py`.*
+*Regenerate all 10 figures (5 archived baseline + 5 Phase A) directly from `results/*/summary.json` + `docs/*mechanistic_diagnostics.json` + `docs/*reasoning_friction.json` with `python scripts/generate_figures.py`.*
 
 ![Four-Tier Semantic-Shift Profiles](docs/figures/tier_profiles.png)
 
@@ -157,7 +221,7 @@ across all **5,672** archived completions (exact 0-mismatch parity with [`docs/v
 
 ```bash
 # Build & validate lightweight audit crate on WSL ext4 (never /mnt/c)
-wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/scripts/build_rocrate.sh --profile audit --version 1.3.0 --zip
+wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/scripts/build_rocrate.sh --profile audit --version 1.3.1 --zip
 ```
 
 ## Status
@@ -167,8 +231,8 @@ wsl -d cft-gpu -- bash /mnt/c/Users/logan/source/repos/cft-lmbench/scripts/build
 - **2026-12-19:** Cross-audited `cft-lmbench` against all 10 rounds of `cft-llm-v1.0.10-audit`, cut `lmbench-v1.1`, added Tier `A+` / seeded B-C bijections, Tier-D single-op prior slips, 11-bucket failure decomposition, reasoning-friction diagnostics, and dual-profile RO-Crate 1.2 packaging (`12/12` stages in `verify/run.sh`).
 - **2026-12-20 (`lmbench-v1.2` 4-auditor remediation, pre-registration & Stage 0 Tier `A+` control):** Executed 4 independent adversarial audits (73 findings across verifier/benchmark, authority/RO-Crate/runners, stats/friction/mechanistic, and claims/docs); fixed all 73 findings with permanent mechanical regression controls (including `tests/test_doc_consistency.py`); re-froze `lmbench-v1.2` (`audit_stress --check`: 250/250 tasks, 2,729 out-of-lane checks, 0 shortcuts/mutations); authored pre-registered [`docs/EXPERIMENT_PLAN.md`](docs/EXPERIMENT_PLAN.md); and completed Stage 0 zero-GPU **Tier `A+` (`canonical-table`)** control sweeps on `deepseek-chat` (`90.0%`, `225/250`) and `deepseek-reasoner` (`97.6%`, `244/250`, `783` mean tok), confirming `H1` (`0.0 pp` lookup-table penalty and monotonic `1.00× → 1.17× → 1.45× → 1.82×` table-matched compute tax).
 - **2026-12-20 (`lmbench-v1.3` targeted pre-launch R1/R2 rerun-risk audit & cloud runner kit):** Dispatched two targeted pre-launch auditors (`R1` prompt/oracle/verifier, 13 findings; `R2` model-serving/chat-template/extractor/runner across all 17 ungated Phase A HF checkpoints + 46 local `cft-llm` LoRAs, 20 findings) and fixed all 33 findings before renting cloud GPUs: completed `.cftl`/`.cfta` specification prompts (unified case-insensitive namespace, decimal vs `0x...` raw integer constants, `.scratch N`, arities, `setact` polarity, `cyclic` auto-wrap, seed-aware `prompt_sha256_by_tier`), switched ALU ablation to active-lane register zeroing (`R1-05`, rescuing both live `cfta_num_20_bit_scale_diff` false negatives cleanly → `59` verified `pass → fail` / `10` `fail → pass`), exempted identity `select rd, r, r, r` register copies (`R1-08`), added `xml-think-prefilled` + empty-`<think>` / `<response>` extraction hygiene, added `--system-mode user-prefix` / `--label` / `--seed` / `--expect-reasoning` / longest-prompt preflight / HTTP 422 fail-fast / `prompt_tokens` stats, pinned `scripts/templates/smollm3_fixed.jinja`, added reusable RunPod L40S scripts (`scripts/cloud/`), and verified `lmbench-v1.3` live on DeepSeek Tier `A+` (`deepseek-reasoner` **`246/250 = 98.4%`**, `693.9` mean tok; `deepseek-chat` **`222/250 = 88.8%`**).
+- **2026-12-21–22 (`lmbench-v1.3` Phase A L40S sweep complete — 28 arms · 34,250 native BF16 completions):** Completed all 15 Track A-I arms (`A0`–`A9`) and all 13 Track A-II ungated cross-family arms (`X1`–`X9b`) on RunPod Secure Cloud 48 GB L40S (`xbel1tzer1q431`, pulled locally to WSL ext4, verified **84/84 `OK`** via `SHA256SUMS.txt`, pod terminated at `$0.00/hr` with `$10.06` balance retained for Phase B). Confirmed **0 flips across all 34,250 rows** on 16-core offline CPU mechanistic replay ([`docs/phase_a_mechanistic_diagnostics.json`](docs/phase_a_mechanistic_diagnostics.json), [`docs/phase_a_reasoning_friction.json`](docs/phase_a_reasoning_friction.json)), generated 5 new Phase A publication figures, documented cross-family `<think>` frustration/affect profiles, and sealed `cft-lmbench-v1.3.1-audit` RO-Crate.
 - **Next ([`docs/EXPERIMENT_PLAN.md`](docs/EXPERIMENT_PLAN.md), [`scripts/cloud/`](scripts/cloud/README.md)):**
-  - **Phase A (RunPod Secure Cloud 48 GB L40S):** Bulk ≤14.8B native BF16 100%-ungated matrix (`Qwen3-0.6B/1.7B/4B/8B/14B` + `cft-llm` `sft` / `grpo` v1 / SFT-merged `grpo_v2` / `star` adapters + `Qwen3-8B` think/no-think + seeded `B`/`C` control + cross-family `Phi-4` / `Phi-4-mini`, `Olmo-3-7B` / `OLMo-2-1B`, `DeepSeek-R1-Distill-Llama-8B`, `SmolLM3-3B`, `Granite-3.3-2B/8B`, `Qwen2.5-Coder-7B`) cleanly on **`lmbench-v1.3`**.
   - **Phase B (≥80 GB cloud GPU follow-up):** Unquantized BF16 **`qwen4-35b-a3b`** full 5-tier sweep (`A, A+, B, C, D`) with full checkpoint provenance (plus optional `Olmo-3-32B-Think` / `Qwen3-Coder-30B-A3B`; deferred from Phase A because ≥30B models in native BF16 exceed 48 GB VRAM).
 
 ## License
